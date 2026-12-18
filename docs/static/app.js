@@ -10,6 +10,14 @@ const TIT = {
 const API_BASE = (((document.querySelector('meta[name="lr-api"]') || {}).content) || '').replace(/\/+$/, '');
 let TOKEN = '';
 try { TOKEN = localStorage.getItem('lr_token') || ''; } catch { /* 隐私模式 */ }
+/* GitHub Pages 静态版：后端不可达时切到 offline.js（快照数据 + 本机浏览器存储） */
+let OFFLINE = false;
+const OFF = (window.LR_OFFLINE && window.LR_SNAPSHOT) ? window.LR_OFFLINE : null;
+function enterOffline() {
+  if (!OFF) return;
+  OFFLINE = true;
+  boot();
+}
 function setToken(t) {
   TOKEN = t || '';
   try { if (TOKEN) localStorage.setItem('lr_token', TOKEN); else localStorage.removeItem('lr_token'); } catch { /* ignore */ }
@@ -43,8 +51,15 @@ function statusCls(s) {
 
 async function api(p, opt) {
   const o = Object.assign({ credentials: 'same-origin' }, opt || {});
+  if (OFFLINE) return OFF.handle(p, o);
   o.headers = Object.assign({ 'Content-Type': 'application/json' }, authHeaders(), o.headers || {});
-  const r = await fetch(API_BASE + p, o);
+  let r;
+  try {
+    r = await fetch(API_BASE + p, o);
+  } catch (e) {
+    if (OFF) { enterOffline(); return OFF.handle(p, o); }
+    throw e;
+  }
   if (r.status === 401) {
     setToken('');
     showLogin();
@@ -53,6 +68,11 @@ async function api(p, opt) {
     throw e;
   }
   const ct = r.headers.get('content-type') || '';
+  // 后端不可达（Pages 上同源 /api 返回 404 HTML、隧道断开返回 5xx/HTML）→ 自动切换静态版
+  if (OFF && !ct.includes('json') && (r.status === 404 || r.status >= 500)) {
+    enterOffline();
+    return OFF.handle(p, o);
+  }
   const data = ct.includes('json') ? await r.json() : await r.text();
   if (!r.ok) {
     const e = new Error((data && data.error) || ('请求失败 ' + r.status));
@@ -98,6 +118,7 @@ async function submitLogin(ev) {
   }
 }
 async function logout() {
+  if (OFFLINE) { toast('GitHub 静态版无需登录，刷新页面可重置本机演示数据'); return; }
   try { await fetch(API_BASE + '/api/auth/logout', { method: 'POST', credentials: 'same-origin', headers: authHeaders() }); } catch { /* ignore */ }
   setToken('');
   location.reload();
@@ -105,14 +126,21 @@ async function logout() {
 
 /* ===== 下载 ===== */
 async function download(path, fallbackName) {
-  const r = await fetch(API_BASE + path, { headers: authHeaders() });
-  if (r.status === 401) { setToken(''); showLogin(); return false; }
-  if (!r.ok) { toast('导出失败，请稍后重试'); return false; }
-  const blob = await r.blob();
+  let blob, name = fallbackName;
+  if (OFFLINE) {
+    const f = OFF.download(path);
+    blob = f.blob;
+    name = f.filename || fallbackName;
+  } else {
+    const r = await fetch(API_BASE + path, { headers: authHeaders() });
+    if (r.status === 401) { setToken(''); showLogin(); return false; }
+    if (!r.ok) { toast('导出失败，请稍后重试'); return false; }
+    blob = await r.blob();
+  }
   const a = document.createElement('a');
   const url = URL.createObjectURL(blob);
   a.href = url;
-  a.download = fallbackName;
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -120,7 +148,8 @@ async function download(path, fallbackName) {
   return true;
 }
 async function exportNow(fmt) {
-  const f = ['csv', 'json', 'xlsx'].includes(fmt) ? fmt : 'csv';
+  let f = ['csv', 'json', 'xlsx'].includes(fmt) ? fmt : 'csv';
+  if (OFFLINE && f === 'xlsx') { f = 'csv'; toast('静态版暂不支持 XLSX，已改为 CSV 下载'); }
   const qs = currentView() === 'exp' ? expQuery() : '';
   const stamp = new Date().toISOString().slice(0, 10);
   try {
@@ -179,6 +208,18 @@ async function refreshAll() {
 async function loadStatus() {
   const s = await api('/api/status');
   META = s;
+  if (OFFLINE || s.offline) {
+    $('sfStatus').textContent = '静态快照';
+    $('sfMode').textContent = 'GitHub Pages 静态版 · 数据存本机浏览器';
+    $('livePill').textContent = '● 静态版 v' + (s.version || '2.0');
+    $('loginState').innerHTML = '<span class="chk static">快照 ' + esc(s.snapshotAt || (OFF && OFF.snapshotAt && OFF.snapshotAt()) || '—') + '</span>';
+    $('scanHint').innerHTML = '当前是 GitHub Pages 静态版：数据来自快照，改动只保存在本机浏览器；实时采集需在本机运行 <code>node server.js</code>。';
+    const au = s.autoScan || {};
+    $('autoSummary').textContent = au.enabled
+      ? '已保存配置：每天 ' + ((au.times && au.times.length ? au.times : [au.time || '09:00']).join('、')) + ' 扫描「' + ((au.platforms || []).join('、')) + '」（静态版不会自动执行）'
+      : '静态版不会自动执行定时扫描：到点巡检需本机后端在线。';
+    return;
+  }
   const live = (s.loggedIn || []).filter(x => x.logged).map(x => x.platform);
   $('sfStatus').textContent = '服务在线';
   $('sfMode').textContent = '采集引擎：' + (s.cliReady ? '已就绪' : '未构建') + ' · ' + (live.length ? '已登录 ' + live.join('/') : '演示模式');
@@ -722,8 +763,10 @@ async function saveRules() {
 
 /* ===== 留资表单 ===== */
 function formBase() {
+  if (OFFLINE) return location.origin + location.pathname.replace(/[^/]*$/, '') + 'form.html';
   return API_BASE || location.origin;
 }
+function formFullUrl() { return OFFLINE ? formBase() : formBase() + '/f'; }
 function renderFormPreview() {
   const title = $('formTitle').value.trim() || '获取专属方案与报价';
   const subtitle = $('formSubtitle').value.trim() || '留下需求，我们会在 24 小时内联系您';
@@ -740,7 +783,7 @@ async function loadForm() {
   const d = await api('/api/form');
   FORM = d.form || FORM;
   FORM_BASE = formBase();
-  $('formLink').textContent = FORM_BASE + '/f';
+  $('formLink').textContent = formFullUrl();
   $('formEnabled').checked = FORM.enabled !== false;
   $('formTitle').value = FORM.title || '';
   $('formSubtitle').value = FORM.subtitle || '';
@@ -770,7 +813,7 @@ async function saveForm() {
   } catch (e) { toast(e.message); }
 }
 async function copyFormLink() {
-  const link = (formBase()) + '/f';
+  const link = formFullUrl();
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(link);
     else {
@@ -780,7 +823,7 @@ async function copyFormLink() {
     toast('表单链接已复制：' + link);
   } catch { toast('复制失败，请手动复制：' + link); }
 }
-function openForm() { window.open(formBase() + '/f', '_blank', 'noopener'); }
+function openForm() { window.open(formFullUrl(), '_blank', 'noopener'); }
 
 /* ===== 导出线索 ===== */
 function expQuery() {
@@ -941,18 +984,22 @@ async function boot() {
   } catch (e) {
     if (e.status !== 401) toast(e.message);
   }
-  $('sfStatus').textContent = '服务在线';
-  $('livePill').textContent = '● 在线';
+  $('sfStatus').textContent = OFFLINE ? '静态快照' : '服务在线';
+  $('livePill').textContent = OFFLINE ? '● 静态版 v' + (META.version || '2.0') : '● 在线';
+  if (OFFLINE) toast('GitHub 静态版已载入：数据为快照，修改保存在本机浏览器');
 }
 
 (async function init() {
   $('loginForm').addEventListener('submit', submitLogin);
   try {
     const r = await fetch(API_BASE + '/api/auth/check', { credentials: 'same-origin', headers: authHeaders() });
+    const ct = r.headers.get('content-type') || '';
+    if (!r.ok || !ct.includes('json')) throw new Error('non-json');
     const d = await r.json();
     if (d.authed) boot();
     else { setToken(''); showLogin(); }
   } catch {
+    if (OFF) { enterOffline(); return; }
     showLogin();
     $('loginErr').textContent = '无法连接服务器，请稍后刷新重试';
   }

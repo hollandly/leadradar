@@ -11,32 +11,40 @@
     $('fErr').textContent = msg || '';
   }
 
+  function renderForm(d) {
+    if (!d || !d.ok) throw new Error('加载失败');
+    if (!d.enabled) {
+      $('leadForm').hidden = true;
+      var off = document.createElement('div');
+      off.className = 'fdisabled';
+      off.textContent = '表单暂未开放收集，请稍后再试或直接联系我们。';
+      $('leadForm').parentNode.appendChild(off);
+      return;
+    }
+    document.title = d.title || '需求登记';
+    $('fTitle').textContent = d.title || '';
+    $('fSub').textContent = d.subtitle || '';
+    var sel = $('fInd');
+    sel.innerHTML = '';
+    (d.industries || ['其他']).forEach(function (name) {
+      var o = document.createElement('option');
+      o.value = name;
+      o.textContent = name;
+      sel.appendChild(o);
+    });
+  }
+  function offline() { return window.LR_OFFLINE && window.LR_SNAPSHOT ? window.LR_OFFLINE : null; }
+
   function load() {
     fetch(API_BASE + '/api/public/form', { headers: { 'Accept': 'application/json' } })
-      .then(function (r) { return r.json(); })
-      .then(function (d) {
-        if (!d || !d.ok) throw new Error('加载失败');
-        if (!d.enabled) {
-          $('leadForm').hidden = true;
-          var off = document.createElement('div');
-          off.className = 'fdisabled';
-          off.textContent = '表单暂未开放收集，请稍后再试或直接联系我们。';
-          $('leadForm').parentNode.appendChild(off);
-          return;
-        }
-        document.title = d.title || '需求登记';
-        $('fTitle').textContent = d.title || '';
-        $('fSub').textContent = d.subtitle || '';
-        var sel = $('fInd');
-        sel.innerHTML = '';
-        (d.industries || ['其他']).forEach(function (name) {
-          var o = document.createElement('option');
-          o.value = name;
-          o.textContent = name;
-          sel.appendChild(o);
-        });
+      .then(function (r) {
+        var ct = r.headers.get('content-type') || '';
+        if (!r.ok || !ct.includes('json')) throw new Error('offline');
+        return r.json();
       })
+      .then(function (d) { renderForm(d); })
       .catch(function () {
+        if (offline()) { offline().handle('/api/public/form').then(renderForm).catch(function () { showError('表单加载失败，请刷新重试'); }); return; }
         showError('表单加载失败，请刷新重试');
       });
   }
@@ -58,24 +66,42 @@
     var btn = $('fBtn');
     btn.disabled = true;
     btn.textContent = '提交中…';
+    var payload = { name: name, phone: phone, industry: industry, demand: demand, pref: pref, website: web };
+    function done() {
+      $('leadForm').hidden = true;
+      $('fDone').hidden = false;
+      busy = false;
+      btn.disabled = false;
+      btn.textContent = '提交需求';
+    }
+    function fail(e) {
+      showError(e.message || '网络异常，请稍后再试');
+      busy = false;
+      btn.disabled = false;
+      btn.textContent = '提交需求';
+    }
     fetch(API_BASE + '/api/public/lead', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: name, phone: phone, industry: industry, demand: demand, pref: pref, website: web }),
+      body: JSON.stringify(payload),
     })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, d: d }; }); })
+      .then(function (r) {
+        var ct = r.headers.get('content-type') || '';
+        if (!ct.includes('json')) throw new Error('offline');
+        return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, d: d }; });
+      })
       .then(function (res) {
         if (!res.ok || !res.d.ok) throw new Error((res.d && res.d.error) || '提交失败，请稍后再试');
-        $('leadForm').hidden = true;
-        $('fDone').hidden = false;
+        done();
       })
       .catch(function (e) {
-        showError(e.message || '网络异常，请稍后再试');
-      })
-      .then(function () {
-        busy = false;
-        btn.disabled = false;
-        btn.textContent = '提交需求';
+        if (offline() && (e.message === 'offline' || e.message === 'Failed to fetch' || e instanceof TypeError)) {
+          offline().handle('/api/public/lead', { method: 'POST', body: JSON.stringify(payload) })
+            .then(done)
+            .catch(function (err2) { fail(err2); });
+          return;
+        }
+        fail(e);
       });
   }
 
