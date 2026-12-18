@@ -63,6 +63,13 @@ CREATE TABLE IF NOT EXISTS runs (
 );
 `);
 
+// 轻量迁移：老库缺列时补齐（仅新增可空列，不动已有数据）
+function ensureColumn(table, col, def) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
+  if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+}
+ensureColumn('leads', 'touched_at', 'TEXT');
+
 // 默认词库（物流为主 + 通用行业）
 const seedKeywords = [
   ['物流运输', '货源信息,整车运输,零担,货车租赁,找车,找货,仓储配送,专线', '招聘司机,加盟代理'],
@@ -82,6 +89,13 @@ function maskContact(text) {
     .replace(/(1[3-9]\d)\d{4}(\d{4})/g, '$1****$2')
     .replace(/(微信|weixin|vx|v信|加v)[:：\s]*([A-Za-z][A-Za-z0-9_-]{4,19})/gi,
       (m, p, id) => `${p}：${id.slice(0, 2)}****${id.slice(-1)}`);
+}
+
+// 姓名脱敏：保留姓氏，其余星号（张三 → 张*）
+function maskName(name) {
+  const s = String(name || '').trim();
+  if (!s) return '';
+  return s.slice(0, 1) + '*'.repeat(Math.max(1, Math.min(2, s.length - 1)));
 }
 
 // 从正文提取可用联系方式（返回已脱敏文本），用于 contact 字段
@@ -113,4 +127,4 @@ function setSetting(key, value) {
     .run(key, typeof value === 'string' ? value : JSON.stringify(value));
 }
 
-module.exports = { db, maskContact, extractContact, dedupKey, getSetting, setSetting, DB_PATH };
+module.exports = { db, maskContact, maskName, extractContact, dedupKey, getSetting, setSetting, DB_PATH };

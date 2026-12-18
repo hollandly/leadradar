@@ -28,16 +28,25 @@
 
 <div class="app" id="app" hidden>
  <aside class="side" id="side">
-  <div class="brand"><div class="bm">◈</div><div><div class="bn">线索雷达</div><div class="bs">LeadRadar v1.1</div></div></div>
+  <div class="brand"><div class="bm">◈</div><div><div class="bn">线索雷达</div><div class="bs">LeadRadar v2.0</div></div></div>
   <nav class="nav">
    <div class="ng">工作台</div>
    <div class="ni on" data-v="ov">▦ 数据总览</div>
    <div class="ni" data-v="leads">◎ 线索池</div>
-   <div class="ni" data-v="dm">✉ 触达中心</div>
-   <div class="ng">配置</div>
-   <div class="ni" data-v="kw">⌘ 关键词库</div>
+   <div class="ni" data-v="pipe">▥ 跟进看板</div>
    <div class="ni" data-v="scan">▶ 扫描任务</div>
+   <div class="ni" data-v="dm">✉ 触达中心</div>
+   <div class="ng">获客配置</div>
+   <div class="ni" data-v="ind">⌘ 行业与关键词</div>
+   <div class="ni" data-v="plat">◫ 平台接入</div>
+   <div class="ni" data-v="model">◔ 意向模型</div>
+   <div class="ni" data-v="rule">⚙ 自动化规则</div>
+   <div class="ng">触达工具</div>
+   <div class="ni" data-v="form">▤ 留资表单</div>
+   <div class="ni" data-v="exp">↓ 导出线索</div>
+   <div class="ng">系统</div>
    <div class="ni" data-v="logs">≡ 运行日志</div>
+   <div class="ni" data-v="tech">◇ 开源技术栈</div>
   </nav>
   <div class="sf">
     <b><span class="pd"></span><span id="sfStatus">连接中…</span></b>
@@ -56,31 +65,38 @@
   </header>
   <div class="wrap">
 
-   <!-- 总览 -->
+   <!-- ============ 数据总览 ============ -->
    <section class="view on" id="v-ov">
-    <div class="ph"><div><h2>数据总览</h2><p>线索来自本地数据库，扫描后实时更新</p></div><div class="pa"><button class="btn" data-act="refresh" type="button">↻ 刷新数据</button></div></div>
-    <div class="grid g4" style="margin-bottom:15px">
-     <div class="card kpi"><div class="lb">线索总数</div><div class="nm" id="kTotal">—</div><div class="dt">累计入库</div></div>
-     <div class="card kpi"><div class="lb">高意向 ≥80</div><div class="nm" id="kHigh">—</div><div class="dt">优先跟进</div></div>
-     <div class="card kpi"><div class="lb">已触达</div><div class="nm" id="kTouched">—</div><div class="dt">私信/表单/导出</div></div>
-     <div class="card kpi"><div class="lb">已回复</div><div class="nm" id="kReplied">—</div><div class="dt">有效对话</div></div>
+    <div class="ph"><div><h2>全行业获客总览</h2><p id="ovSub">线索来自本地数据库，扫描与触达后实时更新</p></div>
+     <div class="pa"><button class="btn" data-act="refresh" type="button">↻ 刷新数据</button><button class="btn pri" data-act="newScan" type="button">▶ 新建扫描</button></div>
     </div>
-    <div class="grid g2">
-     <div class="card pad"><div class="ct">平台分布 <span class="sb">按线索数</span></div><div id="byPlat"></div></div>
-     <div class="card pad"><div class="ct">行业分布 <span class="sb">TOP 8</span></div><div id="byInd"></div></div>
+    <div class="grid g4" style="margin-bottom:15px">
+     <div class="card kpi"><div class="lb">线索总数</div><div class="nm" id="kTotal">—</div><div class="dt" id="kTotalDt">累计入库</div></div>
+     <div class="card kpi"><div class="lb">高意向 ≥80</div><div class="nm" id="kHigh">—</div><div class="dt" id="kHighDt">优先跟进</div></div>
+     <div class="card kpi"><div class="lb">已触达</div><div class="nm" id="kTouched">—</div><div class="dt" id="kTouchedDt">私信 / 表单 / 导出</div></div>
+     <div class="card kpi"><div class="lb">有效回复</div><div class="nm" id="kReplied">—</div><div class="dt" id="kRepliedDt">含成交</div></div>
+    </div>
+    <div class="grid g21" style="margin-bottom:15px">
+     <div class="card pad"><div class="ct">近 7 天线索趋势 <span class="sb">发现 / 触达</span></div><div id="trend"></div></div>
+     <div class="card pad"><div class="ct">转化漏斗 <span class="sb">扫描 → 回复</span></div><div id="funnel"></div></div>
+    </div>
+    <div class="grid g21">
+     <div class="card pad"><div class="ct">最新高意向线索 <span class="sb" data-act="goLeads" style="color:var(--indigo);cursor:pointer">查看全部 →</span></div><div id="topBody"></div></div>
+     <div class="card pad"><div class="ct">平台与行业分布 <span class="sb">按线索数</span></div><div id="byPlat"></div><div class="divider"></div><div id="byInd"></div></div>
     </div>
    </section>
 
-   <!-- 线索池 -->
+   <!-- ============ 线索池 ============ -->
    <section class="view" id="v-leads">
-    <div class="ph"><div><h2>线索池</h2><p>四维意向评分 · 支持筛选、生成话术、三种触达</p></div>
+    <div class="ph"><div><h2>线索池</h2><p>四维意向评分 · 可解释、可调权重 · 支持筛选、批量话术与三种触达</p></div>
      <div class="pa">
-      <button class="btn" data-act="export" data-fmt="csv" type="button">↓ CSV</button>
-      <button class="btn" data-act="export" data-fmt="json" type="button">↓ JSON</button>
+      <button class="btn" data-act="exportNow" data-fmt="csv" type="button">↓ CSV</button>
+      <button class="btn" data-act="exportNow" data-fmt="json" type="button">↓ JSON</button>
+      <button class="btn pri" data-act="batchDraft" type="button">✦ 批量生成话术</button>
      </div>
     </div>
     <div class="filterbar">
-     <input id="fq" placeholder="搜索内容、关键词…" data-filter="leads" maxlength="50">
+     <input id="fq" placeholder="搜索内容、关键词、作者…" data-filter="leads" maxlength="50">
      <select id="fp" data-filter="leads"><option value="">全部平台</option></select>
      <select id="fi" data-filter="leads"><option value="">全部行业</option></select>
      <select id="fs" data-filter="leads"><option value="">全部意向</option><option value="80">≥80 高意向</option><option value="60">≥60 中意向</option></select>
@@ -89,22 +105,17 @@
     <div id="leadList"></div>
    </section>
 
-   <!-- 触达中心 -->
-   <section class="view" id="v-dm">
-    <div class="ph"><div><h2>触达中心</h2><p>话术需人工确认后发送；支持标记回复状态</p></div></div>
-    <div class="tabs"><div class="tab on" data-t="待触达">待触达</div><div class="tab" data-t="已触达">已触达</div><div class="tab" data-t="已回复">已回复</div></div>
-    <div id="dmList"></div>
+   <!-- ============ 跟进看板 ============ -->
+   <section class="view" id="v-pipe">
+    <div class="ph"><div><h2>跟进看板</h2><p>从发现到成交的完整流转 · 卡片可一键推进或放弃</p></div>
+     <div class="pa"><button class="btn" data-act="reloadPipe" type="button">↻ 刷新看板</button></div>
+    </div>
+    <div class="pipe" id="pipeBoard"></div>
    </section>
 
-   <!-- 关键词 -->
-   <section class="view" id="v-kw">
-    <div class="ph"><div><h2>关键词库</h2><p>系统按启用词库的关键词检索；命中的词也会自动归类行业</p></div><div class="pa"><button class="btn pri" data-act="newKw" type="button">+ 新建词库</button></div></div>
-    <div id="kwList"></div>
-   </section>
-
-   <!-- 扫描 -->
+   <!-- ============ 扫描任务 ============ -->
    <section class="view" id="v-scan">
-    <div class="ph"><div><h2>扫描任务</h2><p>调用采集引擎检索公开内容 → 评分 → 去重入库</p></div></div>
+    <div class="ph"><div><h2>扫描任务</h2><p>调用采集引擎检索公开内容 → 去重 → 四维评分 → 入库</p></div></div>
     <div class="grid g21">
      <div class="card pad">
       <div class="ct">立即扫描</div>
@@ -117,21 +128,191 @@
      </div>
      <div class="card pad">
       <div class="ct">每日自动任务 <span class="sb">到点自动扫描并入库</span></div>
-      <label class="switchrow"><span>启用每日自动扫描</span><input type="checkbox" id="autoEnabled"><span class="sw" aria-hidden="true"></span></label>
-      <div class="fld"><label>执行时间（每天）</label><input id="autoTime" type="time" value="09:00"></div>
-      <div class="fld"><label>平台</label><div id="autoPlats" class="checks"></div></div>
-      <div class="fld"><label>关键词（留空则用词库）</label><input id="autoKw" placeholder="留空 = 使用已启用词库" maxlength="100"></div>
-      <button class="btn pri" data-act="saveAuto" type="button">保存自动任务</button>
-      <div class="autoState" id="autoState"></div>
+      <div class="autoState" id="autoSummary" style="margin-top:0">加载中…</div>
+      <div class="note" style="margin:14px 0">自动任务支持每天最多 4 个时段、自定义平台与采集条数，可在「自动化规则」中配置。</div>
+      <button class="btn" data-act="goRule" type="button">⚙ 配置自动化规则</button>
+      <div class="divider"></div>
+      <div class="ct" style="margin-bottom:8px">本次扫描结果</div>
+      <div id="scanResult" class="empty">尚无扫描记录</div>
      </div>
     </div>
-    <div class="card pad" style="margin-top:15px"><div class="ct">扫描结果</div><div id="scanResult" class="empty">尚无扫描记录</div></div>
    </section>
 
-   <!-- 日志 -->
+   <!-- ============ 触达中心 ============ -->
+   <section class="view" id="v-dm">
+    <div class="ph"><div><h2>触达中心</h2><p>生成话术 → 人工审核/修改 → 确认发送；支持放弃与状态流转</p></div>
+     <div class="pa"><button class="btn pri" data-act="goLeads" type="button">去线索池挑选</button></div>
+    </div>
+    <div class="dmbar">
+     <span class="sb2">话术风格</span><select id="dmTpl"><option value="friendly">亲切请方案</option><option value="direct">直接报价</option><option value="expert">专业方案</option></select>
+     <span class="sb2">触达通道</span><select id="dmCh"><option value="站内私信">站内私信</option><option value="留资表单">留资表单邀请</option><option value="导出线索">导出线索</option></select>
+     <span class="hintx">话术必须人工确认后才会标记为已触达，系统不会自动群发</span>
+    </div>
+    <div class="tabs" id="dmTabs">
+     <div class="tab on" data-t="review">待审核 <span class="tbadge" id="dmc-review">0</span></div>
+     <div class="tab" data-t="todo">待生成 <span class="tbadge" id="dmc-todo">0</span></div>
+     <div class="tab" data-t="sent">已发送 <span class="tbadge" id="dmc-sent">0</span></div>
+     <div class="tab" data-t="replied">已回复 <span class="tbadge" id="dmc-replied">0</span></div>
+     <div class="tab" data-t="won">已成交 <span class="tbadge" id="dmc-won">0</span></div>
+     <div class="tab" data-t="discarded">已放弃 <span class="tbadge" id="dmc-discarded">0</span></div>
+    </div>
+    <div id="dmList"></div>
+   </section>
+
+   <!-- ============ 行业与关键词 ============ -->
+   <section class="view" id="v-ind">
+    <div class="ph"><div><h2>行业与关键词</h2><p>全行业可选 · 20 个预设行业包 · 也可自定义任意行业与关键词</p></div><div class="pa"><button class="btn pri" data-act="newKw" type="button">+ 新建词库</button></div></div>
+    <div class="note"><b>已启用行业：</b><span id="selIndText">加载中…</span> · 点击行业卡片启用/停用，启用后的行业词库参与每日扫描与自动归类。</div>
+    <div class="card pad" style="margin-bottom:15px"><div class="ct">行业库 <span class="sb" id="indSummary">20 个预设行业 · 支持自定义扩展</span></div>
+     <div class="indgrid" id="indGrid"></div>
+    </div>
+    <div class="card pad" style="margin-bottom:15px"><div class="ct">快捷行业包 <span class="sb">一键启用整套词库</span></div>
+     <div class="chipwrap" id="packWrap"></div>
+    </div>
+    <div class="ct" style="margin-bottom:10px">关键词组 <span class="sb">按行业分组管理，可单独启停/编辑/删除</span></div>
+    <div id="kwList"></div>
+   </section>
+
+   <!-- ============ 平台接入 ============ -->
+   <section class="view" id="v-plat">
+    <div class="ph"><div><h2>平台接入</h2><p>采集能力因平台公开接口而异，只采公开可见内容</p></div><div class="pa"><button class="btn" data-act="reloadPlat" type="button">↻ 检查连通性</button></div></div>
+    <div class="note" id="platNote">检测中…</div>
+    <div class="plgrid" id="plGrid"></div>
+    <div class="note w" style="margin-top:15px"><b>能力边界：</b>真正支持关键词搜索的是抖音、小红书、快手、B站、TikTok、X（需先在本机终端 <code>./login.sh 平台代码</code> 扫码登录）。知乎、微博等暂未开放搜索，使用演示数据跑通流程；所有平台均不抓取登录态私有数据。</div>
+   </section>
+
+   <!-- ============ 意向模型 ============ -->
+   <section class="view" id="v-model">
+    <div class="ph"><div><h2>意向识别模型</h2><p>规则引擎 + 可调权重 · 可解释、可回测、可持续优化</p></div>
+     <div class="pa"><button class="btn" data-act="rescore" type="button">↻ 重算存量线索</button><button class="btn pri" data-act="saveWeights" type="button">保存模型配置</button></div>
+    </div>
+    <div class="grid g21" style="margin-bottom:15px">
+     <div class="card pad"><div class="ct">四维意向评分权重 <span class="sb">拖动滑块，自动配平总和 100</span></div>
+      <div class="wrow"><span class="wn">关键词匹配度</span><input type="range" min="0" max="100" value="35" id="wKw" data-w="kw"><b class="wv" id="wKwV">35</b></div>
+      <div class="wrow"><span class="wn">需求明确程度</span><input type="range" min="0" max="100" value="30" id="wIntent" data-w="intent"><b class="wv" id="wIntentV">30</b></div>
+      <div class="wrow"><span class="wn">时效与新鲜度</span><input type="range" min="0" max="100" value="20" id="wTime" data-w="time"><b class="wv" id="wTimeV">20</b></div>
+      <div class="wrow"><span class="wn">联系方式可得性</span><input type="range" min="0" max="100" value="15" id="wContact" data-w="contact"><b class="wv" id="wContactV">15</b></div>
+      <div class="note" style="margin:14px 0 0;font-size:11px">权重合计：<b id="wSum">100</b> / 100。低于 60 分归档观察；60-79 进入普通队列；≥80 优先触达。保存后新采集线索按新权重大分，点「重算存量线索」可回溯历史线索（留资表单不重算，避免降级真实客户）。</div>
+     </div>
+     <div class="card pad"><div class="ct">模型配置</div>
+      <div class="tagwrap"><span class="tagm">规则引擎 v2.0</span><span class="tagm">关键词命中</span><span class="tagm">购买意图词</span><span class="tagm">时效衰减</span><span class="tagm">联系方式识别</span><span class="tagm">内容去重</span><span class="tagm">广告过滤</span></div>
+      <div class="note" style="margin:14px 0 0;font-size:11px;line-height:1.9"><b>处理链路：</b>文本规整 → 广告/招聘/加盟过滤 → 关键词命中 → 购买意图与数字规格识别 → 时效衰减 → 联系方式可得性 → 四维加权 → 分级入库。<br><b>脱敏：</b>手机号 138****5000，微信号保留首尾；原文不落盘完整 PII。</div>
+     </div>
+    </div>
+    <div class="card pad"><div class="ct">评分可解释性 <span class="sb">一条真实线索的打分拆解</span></div><div id="explainBox" class="empty">加载中…</div></div>
+   </section>
+
+   <!-- ============ 自动化规则 ============ -->
+   <section class="view" id="v-rule">
+    <div class="ph"><div><h2>自动化规则</h2><p>控制什么时候跑、抓多少、如何过滤，以及人工审核红线</p></div>
+     <div class="pa"><button class="btn pri" data-act="saveRules" type="button">保存规则</button></div>
+    </div>
+    <div class="grid g2">
+     <div class="card pad"><div class="ct">运行计划</div>
+      <label class="switchrow"><span>启用每日自动扫描</span><input type="checkbox" id="autoEnabled"><span class="sw" aria-hidden="true"></span></label>
+      <div class="fld"><label>每日扫描时段（逗号分隔，24 小时制，最多 4 个）</label><input id="autoTimes" placeholder="08:30, 13:30, 20:00" value="09:00" maxlength="40"><div class="hint">避开平台高峰，降低风控概率；每个时段 15 分钟窗口内触发一次</div></div>
+      <div class="fld"><label>单平台单次采集上限（1-100 条）</label><input id="autoMax" type="number" min="1" max="100" value="30"></div>
+      <div class="fld"><label>扫描平台</label><div id="autoPlats" class="checks"></div></div>
+      <div class="fld"><label>搜索关键词（留空则使用已启用词库）</label><input id="autoKw" placeholder="留空 = 使用已启用词库" maxlength="100"></div>
+      <div class="autoState" id="autoState"></div>
+      <button class="btn pri" data-act="saveRules" type="button" style="margin-top:12px">保存规则</button>
+     </div>
+     <div class="card pad"><div class="ct">过滤与触达策略</div>
+      <label class="switchrow"><span>排除广告、招聘、加盟、刷单等内容</span><input type="checkbox" id="ruleExcludeAds"><span class="sw" aria-hidden="true"></span></label>
+      <div class="hint" style="margin:-6px 0 14px 0">开启后命中排除词的内容会被直接判为无效，不进入线索池</div>
+      <div class="rulelist">
+       <div class="rl"><span class="cb on">✓</span><span>手机号 / 微信号脱敏后存储与展示</span><em>始终生效</em></div>
+       <div class="rl"><span class="cb on">✓</span><span>同一内容按平台 + 正文指纹去重</span><em>始终生效</em></div>
+       <div class="rl"><span class="cb on">✓</span><span>所有话术必须人工审核确认后才标记为已触达</span><em>系统不自动群发</em></div>
+       <div class="rl"><span class="cb on">✓</span><span>每次扫描写入运行日志，失败自动降级并记录</span><em>始终生效</em></div>
+       <div class="rl"><span class="cb on">✓</span><span>留资表单提交限流 + 蜜罐反垃圾</span><em>始终生效</em></div>
+       <div class="rl"><span class="cb on">✓</span><span>未扫码登录的平台自动改用演示数据，不伪造真实采集</span><em>始终生效</em></div>
+      </div>
+      <div class="note" style="margin:14px 0 0;font-size:11px">说明：本系统只负责「发现 + 评分 + 生成话术」，真实群发/加好友由你人工完成；单账号每日触达上限等平台规则请自行控制。</div>
+     </div>
+    </div>
+   </section>
+
+   <!-- ============ 留资表单 ============ -->
+   <section class="view" id="v-form">
+    <div class="ph"><div><h2>留资表单</h2><p>生成公开落地页链接，分享给意向客户主动留资，提交后自动进入线索池并评分</p></div>
+     <div class="pa"><button class="btn" data-act="copyFormLink" type="button">复制表单链接</button><button class="btn" data-act="openForm" type="button">打开表单页</button><button class="btn pri" data-act="saveForm" type="button">保存表单配置</button></div>
+    </div>
+    <div class="grid g21" style="margin-bottom:15px">
+     <div class="card pad"><div class="ct">表单字段与配置 <span class="sb">标题、说明、行业选项可自定义</span></div>
+      <label class="switchrow"><span>发布表单（关闭后公开页停止收集）</span><input type="checkbox" id="formEnabled"><span class="sw" aria-hidden="true"></span></label>
+      <div class="fld"><label>表单标题</label><input id="formTitle" maxlength="40"></div>
+      <div class="fld"><label>表单说明</label><input id="formSubtitle" maxlength="80"></div>
+      <div class="fld"><label>行业选项（每行一个或用逗号分隔，最多 12 个）</label><textarea id="formIndustries" rows="4"></textarea></div>
+      <div class="note" style="margin:0;font-size:11px">固定字段：姓名（必填）、手机号（必填）、所属行业（必填）、需求描述（必填）、期望联系方式（选填）。公开页链接：<code id="formLink">—</code></div>
+     </div>
+     <div class="card pad"><div class="ct">实时预览 <span class="sb">客户看到的样子</span></div><div id="formPreview"></div></div>
+    </div>
+    <div class="card pad"><div class="ct">提交记录 <span class="sb" id="formTotal">共 0 条</span></div><div id="formSubs"><div class="empty">暂无提交</div></div></div>
+   </section>
+
+   <!-- ============ 导出线索 ============ -->
+   <section class="view" id="v-exp">
+    <div class="ph"><div><h2>导出线索</h2><p>按条件筛选后导出，自己跟进或导入自有 CRM；联系方式按脱敏规则输出</p></div></div>
+    <div class="grid g2">
+     <div class="card pad"><div class="ct">导出条件</div>
+      <div class="fld"><label>行业</label><select id="expIndustry"><option value="">全部行业</option></select></div>
+      <div class="fld"><label>平台</label><select id="expPlatform"><option value="">全部平台</option></select></div>
+      <div class="fld"><label>意向分区间</label><select id="expScore"><option value="">全部</option><option value="80">≥80 高意向</option><option value="60">≥60 中意向</option></select></div>
+      <div class="fld"><label>跟进状态</label><select id="expStatus"><option value="">全部状态</option><option>待触达</option><option>已触达</option><option>已回复</option><option>已成交</option><option>已放弃</option></select></div>
+      <div class="fld"><label>时间范围</label><select id="expDays"><option value="">全部时间</option><option value="1">最近 24 小时</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option></select></div>
+      <div class="note" style="margin:6px 0 0;font-size:11px">符合条件：<b id="expCount">—</b> 条（单次最多导出 5000 条）</div>
+     </div>
+     <div class="card pad"><div class="ct">导出格式 <span class="sb">点击卡片直接下载</span></div>
+      <div class="expgrid">
+       <button class="expcard" type="button" data-act="exportNow" data-fmt="csv"><b>▤ CSV</b><span>Excel / WPS 可直接打开</span></button>
+       <button class="expcard" type="button" data-act="exportNow" data-fmt="xlsx"><b>▦ XLSX</b><span>标准 Excel 工作簿（首行冻结）</span></button>
+       <button class="expcard" type="button" data-act="exportNow" data-fmt="json"><b>｛｝ JSON</b><span>程序对接 / 导入 CRM</span></button>
+      </div>
+      <div class="fld" style="margin-top:18px"><label>导出字段预览（共 19 列）</label><div class="fieldprev">平台 · 作者 · 联系方式(脱敏) · 需求内容 · 行业 · 命中关键词 · 意向分 · 关键词分 · 需求分 · 时效分 · 联系方式分 · 置信度 · 触达通道 · 状态 · 话术 · 来源链接 · 采集时间 · 发布时间 · 首次触达时间</div></div>
+      <button class="btn pri" data-act="exportNow" data-fmt="xlsx" type="button" style="width:100%;margin-top:6px">生成导出文件（XLSX）</button>
+     </div>
+    </div>
+   </section>
+
+   <!-- ============ 运行日志 ============ -->
    <section class="view" id="v-logs">
-    <div class="ph"><div><h2>运行日志</h2><p>每次扫描的采集、评分、入库记录</p></div></div>
-    <div class="card pad"><div id="runList"></div></div>
+    <div class="ph"><div><h2>运行日志</h2><p>每次扫描的采集、去重、入库记录，便于排查失败与误判</p></div>
+     <div class="pa"><button class="btn" data-act="runsExport" type="button">↓ 导出日志</button><button class="btn" data-act="reloadRuns" type="button">↻ 刷新</button></div>
+    </div>
+    <div class="grid g4" style="margin-bottom:15px">
+     <div class="card kpi"><div class="lb">累计扫描内容</div><div class="nm" id="lgScanned">—</div><div class="dt">所有运行合计</div></div>
+     <div class="card kpi"><div class="lb">累计命中</div><div class="nm" id="lgMatched">—</div><div class="dt">进入评分流程</div></div>
+     <div class="card kpi"><div class="lb">累计入库</div><div class="nm" id="lgAdded">—</div><div class="dt">去重后新增</div></div>
+     <div class="card kpi"><div class="lb">运行次数</div><div class="nm" id="lgRuns">—</div><div class="dt">手动 + 自动</div></div>
+    </div>
+    <div class="card pad"><div id="runList"><div class="empty">加载中…</div></div></div>
+   </section>
+
+   <!-- ============ 开源技术栈 ============ -->
+   <section class="view" id="v-tech">
+    <div class="ph"><div><h2>开源技术栈</h2><p>每个模块都复用成熟开源方案或 Node 内置能力，零第三方 npm 依赖</p></div></div>
+    <div class="note"><b>架构链路：</b>多平台采集 → 清洗去重 → 规则意图识别与评分 → 分级入库 → 人工审核触达（私信 / 表单 / 导出）→ 状态回流优化权重与词库。</div>
+    <div class="card pad" style="margin-bottom:15px"><div class="ct">数据链路</div>
+     <div class="arch">
+      <div class="ab b"><div class="at">① 采集层</div><div class="ad">OpenMediaCrawl（MIT）<br>8 平台适配 · 关键词搜索<br>未登录自动降级演示数据</div></div>
+      <div class="ab"><div class="at">② 清洗去重</div><div class="ad">文本规整 · 广告过滤<br>平台 + 内容指纹去重<br>PII 入库前脱敏</div></div>
+      <div class="ab p"><div class="at">③ 意图识别</div><div class="ad">规则评分引擎 v2.0<br>关键词 / 意图 / 时效 / 联系方式<br>权重可调（总和 100）</div></div>
+      <div class="ab a"><div class="at">④ 分级入库</div><div class="ad">SQLite（Node 内置）<br>60 / 80 分分级<br>留资表单直通入库</div></div>
+      <div class="ab g"><div class="at">⑤ 人工触达</div><div class="ad">话术模板生成<br>人工编辑审核后确认<br>站内私信 / 表单 / 导出</div></div>
+     </div>
+    </div>
+    <div class="card pad" style="margin-bottom:15px"><div class="ct">实际使用的技术</div>
+     <div class="techlist">
+      <div class="trow"><b>OpenMediaCrawl</b><span>MIT 开源多平台媒体采集引擎，真实调用 <code>crawl --type search</code> 抓取公开内容（vendor/ 本地集成）</span><em>已集成</em></div>
+      <div class="trow"><b>Node.js 22 内置模块</b><span>node:http / node:sqlite / node:crypto / node:child_process，后端零第三方 npm 依赖</span><em>运行中</em></div>
+      <div class="trow"><b>规则评分引擎</b><span>四维加权评分 + 广告过滤 + 时效衰减，每条线索可拆解、可回算</span><em>运行中</em></div>
+      <div class="trow"><b>自研 XLSX 生成器</b><span>手写最小 OOXML + store-only ZIP，无需 exceljs 等重依赖即可导出 .xlsx</span><em>运行中</em></div>
+      <div class="trow"><b>GitHub Pages + 隧道 API</b><span>前端静态托管在 GitHub Pages，后端 API 经 HTTPS 隧道访问，前后端分离 + Bearer 会话令牌</span><em>已上线</em></div>
+      <div class="trow"><b>安全基线</b><span>访问密钥（常量时间比较）、HMAC 会话（服务端可吊销）、严格 CSP、多层限流、蜜罐与请求体上限、CSV 公式注入防护</span><em>已启用</em></div>
+     </div>
+    </div>
+    <div class="note w"><b>说明：</b>演示数据仅用于未登录平台跑通闭环，日志会明确标注「演示模式」；真实采集需本机扫码登录对应平台。</div>
    </section>
 
   </div>
@@ -139,9 +320,9 @@
 </div>
 
 <div class="modal" id="modal"><div class="mbox">
-  <div class="mh"><h3 id="mt">编辑词库</h3><button class="x" data-act="closeModal" type="button" aria-label="关闭">×</button></div>
+  <div class="mh"><h3 id="mt">标题</h3><button class="x" data-act="closeModal" type="button" aria-label="关闭">×</button></div>
   <div class="mb" id="mb"></div>
-  <div class="mf"><button class="btn" data-act="closeModal" type="button">取消</button><button class="btn pri" data-act="saveKw" type="button">保存</button></div>
+  <div class="mf" id="mf"></div>
 </div></div>
 <div class="toast" id="toast"></div>
 

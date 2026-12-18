@@ -8,7 +8,7 @@ const VENDOR = path.join(__dirname, '..', 'vendor', 'OpenMediaCrawl');
 const CLI = path.join(VENDOR, 'dist', 'cli', 'main.js');
 
 // 平台中文名 → OpenMediaCrawl 平台代码（支持 search 的类型见 mediacrawl platforms）
-const PLATFORM_CODE = { '抖音': 'douyin', '小红书': 'xhs', '快手': 'kuaishou', 'B站': 'bilibili', '微博': 'weibo', 'TikTok': 'tiktok', 'X': 'x' };
+const PLATFORM_CODE = { '抖音': 'douyin', '小红书': 'xhs', '快手': 'kuaishou', 'B站': 'bilibili', '知乎': 'zhihu', '微博': 'weibo', 'TikTok': 'tiktok', 'X': 'x' };
 // 当前引擎真正支持关键词搜索（feed/list）的平台
 const SEARCH_OK = new Set(['抖音', '小红书', '快手', 'B站', 'TikTok', 'X']);
 

@@ -1,0 +1,31 @@
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#0f172a;font-size:14px;line-height:1.55;background:radial-gradient(1000px 520px at 12% 0%,#312e81 0%,#111827 52%,#0b1220 100%);min-height:100vh;-webkit-font-smoothing:antialiased}
+.fh{max-width:520px;margin:0 auto;padding:26px 16px 40px;padding-bottom:calc(40px + env(safe-area-inset-bottom))}
+.fbrand{color:#c7d2fe;font-size:12px;letter-spacing:1px;font-weight:650;margin-bottom:14px;text-align:center}
+.fcard{background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+.fhead{padding:24px 22px 20px;background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff}
+.fhead h1{font-size:21px;font-weight:750;letter-spacing:-.3px;margin-bottom:6px}
+.fhead p{font-size:12.5px;opacity:.9;line-height:1.7}
+#leadForm{padding:20px 22px 18px}
+.ff{margin-bottom:14px}
+.ff label{display:block;font-size:12px;font-weight:700;color:#475569;margin-bottom:6px}
+.ff input,.ff select,.ff textarea{width:100%;padding:11px 12px;border:1px solid #e2e8f0;border-radius:10px;font-size:14px;outline:none;background:#fff;font-family:inherit;color:#0f172a;min-height:44px}
+.ff textarea{min-height:96px;resize:vertical;line-height:1.7}
+.ff input:focus,.ff select:focus,.ff textarea:focus{border-color:#4f46e5;box-shadow:0 0 0 3px rgba(79,70,229,.13)}
+.fbtn{width:100%;padding:13px;border:none;border-radius:11px;background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;font-size:15px;font-weight:700;cursor:pointer;min-height:48px;font-family:inherit;box-shadow:0 6px 16px rgba(79,70,229,.3)}
+.fbtn:disabled{opacity:.65;cursor:not-allowed}
+.fbtn.ghost{background:#fff;color:#4f46e5;border:1px solid #c7d2fe;box-shadow:none;margin-top:14px}
+.ferr{min-height:18px;font-size:12px;color:#e11d48;margin-top:9px;text-align:center}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.fdone{padding:36px 24px 28px;text-align:center}
+.ficon{width:58px;height:58px;border-radius:50%;background:#dcfce7;color:#15803d;font-size:28px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 14px}
+.fdone h2{font-size:19px;margin-bottom:8px}
+.fdone p{font-size:13px;color:#64748b;line-height:1.8}
+.ffoot{padding:12px 22px 18px;font-size:11px;color:#94a3b8;text-align:center;line-height:1.7;border-top:1px solid #f1f5f9}
+.fdisabled{padding:40px 24px;text-align:center;color:#64748b;font-size:13px;line-height:1.8}
+@media(max-width:480px){
+  .fh{padding:16px 12px 32px;padding-bottom:calc(32px + env(safe-area-inset-bottom))}
+  .fhead{padding:20px 18px 17px}.fhead h1{font-size:19px}
+  #leadForm{padding:18px 18px 16px}
+}

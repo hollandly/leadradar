@@ -3,21 +3,40 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { db, maskContact, extractContact, dedupKey, getSetting, setSetting, DB_PATH } = require('./src/db');
-const { scoreLead } = require('./src/scorer');
+const { db, maskContact, maskName, extractContact, dedupKey, getSetting, setSetting, DB_PATH } = require('./src/db');
+const { scoreLead, normalizeWeights, DEFAULT_WEIGHTS } = require('./src/scorer');
+const { INDUSTRY_PRESETS, INDUSTRY_PACKS } = require('./src/industries');
+const { buildXlsx } = require('./src/xlsx');
 const collector = require('./src/collector');
 
 const PORT = Number(process.env.PORT) || 3210;
 const HOST = process.env.HOST || '127.0.0.1';
 const PUBLIC = path.join(__dirname, 'public');
-const VERSION = '1.1';
+const VERSION = '2.0';
 
 // ============ 常量与白名单 ============
 const ALLOWED_PLATFORMS = ['抖音', '小红书', '快手', 'B站', '知乎', '微博', 'TikTok', 'X'];
 // 允许跨域携带 Bearer 令牌访问 API 的前端来源（GitHub Pages 静态前端 + 本机/公网 API）
 const ALLOWED_ORIGINS = ['https://hollandly.github.io'];
-const STATUSES = ['待触达', '已触达', '已回复'];
+const STATUSES = ['待触达', '已触达', '已回复', '已成交', '已放弃'];
+const OPEN_STATUSES = ['待触达', '已触达', '已回复']; // 计入「进行中」的看板状态
 const CHANNELS = ['站内私信', '留资表单', '导出线索'];
+const DRAFT_TEMPLATES = [
+  { id: 'friendly', name: '亲切请方案', desc: '先给案例和报价单，降低对方防备' },
+  { id: 'direct', name: '直接报价', desc: '突出价格实在、不合适也没关系' },
+  { id: 'expert', name: '专业方案', desc: '强调同类项目经验与工期/预算测算' },
+];
+// 平台接入信息（与 OpenMediaCrawl 能力保持一致，不夸大）
+const PLATFORM_DESC = {
+  '抖音': { code: 'douyin', char: '抖', desc: '短视频/图文评论与搜索需求，公开内容采集', method: '关键词搜索' },
+  '小红书': { code: 'xhs', char: '红', desc: '笔记与评论中的求推荐/求购需求', method: '关键词搜索' },
+  '快手': { code: 'kuaishou', char: '快', desc: '老铁需求与二手/设备类求购信息', method: '关键词搜索' },
+  'B站': { code: 'bilibili', char: 'B', desc: '专栏与视频简介中的合作/服务需求', method: '关键词搜索' },
+  '知乎': { code: 'zhihu', char: '知', desc: '问答中的求推荐、求方案需求', method: '演示数据（引擎暂未开放搜索）' },
+  '微博': { code: 'weibo', char: '微', desc: '公开博文中的需求与求助', method: '演示数据（引擎暂未开放搜索）' },
+  'TikTok': { code: 'tiktok', char: 'T', desc: '海外版短视频公开需求（需对应区网络）', method: '关键词搜索' },
+  'X': { code: 'x', char: 'X', desc: '海外社媒公开求购/合作帖', method: '关键词搜索' },
+};
 const STATIC_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -241,24 +260,79 @@ function classifyIndustry(text, rows) {
   return '其他';
 }
 
+// ---------- 意向模型权重 / 过滤规则 ----------
+function readWeights() {
+  return normalizeWeights(getSetting('scoreWeights', null));
+}
+function readRules() {
+  const v = getSetting('rules', null);
+  return { excludeAds: !(v && typeof v === 'object' && v.excludeAds === false) };
+}
+function readScoring() {
+  return { weights: readWeights(), excludeAds: readRules().excludeAds };
+}
+
 // 将一条采集项评分并入库（含去重）；所有 PII 在入库前脱敏
-function ingest(item, kwString, rows) {
+function ingest(item, kwString, rows, scoring) {
+  const scOpts = scoring || readScoring();
   const rawContent = String(item.content || '');
   const key = dedupKey(item.platform, rawContent);
   const exists = db.prepare('SELECT id FROM leads WHERE dedup_key=?').get(key);
   if (exists) return { added: false, dup: true };
-  const sc = scoreLead(item, kwString);
+  const sc = scoreLead(item, kwString, scOpts);
   if (sc.rejected) return { added: false, rejected: true };
   const hitsKw = (sc.hits || []).join(',');
   const contact = maskContact(item.contact || '') || extractContact(rawContent);
   const industry = item.industry || classifyIndustry(rawContent, rows);
   db.prepare(`INSERT INTO leads
-    (platform,author,content,industry,keywords,contact,score,score_kw,score_intent,score_time,score_contact,confidence,source_url,published_at,dedup_key)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    (platform,author,content,industry,keywords,contact,score,score_kw,score_intent,score_time,score_contact,confidence,source_url,published_at,dedup_key,channel)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(item.platform, maskContact(item.author || ''), maskContact(rawContent), industry, hitsKw,
       contact, sc.score, sc.kw, sc.intent, sc.time, sc.contact,
-      sc.confidence, item.source_url || '', item.published_at || null, key);
+      sc.confidence, item.source_url || '', item.published_at || null, key, item.channel || '导出线索');
   return { added: true, score: sc.score };
+}
+
+// ---------- 站内私信话术 ----------
+function buildDraft(lead, templateId, channel, origin) {
+  const snippet = String(lead.content || '').replace(/\s+/g, ' ').replace(/^【留资表单】[^｜]*｜/, '').slice(0, 28);
+  const tpl = DRAFT_TEMPLATES.some(t => t.id === templateId) ? templateId : 'friendly';
+  if (channel === '留资表单') {
+    return `您好，看到您在找「${snippet}」。方便的话填一下我们的需求登记表（约 1 分钟），我按您的情况出一份方案和报价：${origin}/f`;
+  }
+  if (tpl === 'direct') {
+    return `您好，看到您的需求「${snippet}」。我们可以按您的量给到实在报价，先发一份方案和价格给您对比，不合适也没关系。`;
+  }
+  if (tpl === 'expert') {
+    return `您好，关注到您在找「${snippet}」。我们做过同类项目，可先提供方案清单与预算测算，您留个联系方式，我把资料发您。`;
+  }
+  return `您好，看到您在找「${snippet}」，我们正好做这块，有现成案例和报价单，方便的话我发您参考一下？`;
+}
+function appOrigin(req) {
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() || 'http';
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  if (!/^[a-zA-Z0-9.-]+(:\d+)?$/.test(host)) return '';
+  return `${proto === 'https' ? 'https' : 'http'}://${host}`;
+}
+
+// ---------- 留资表单配置 ----------
+const DEFAULT_FORM = {
+  title: '获取专属方案与报价',
+  subtitle: '留下需求，我们会在 24 小时内联系您',
+  industries: ['物流运输', '装修建材', '企业服务', '制造加工', '其他'],
+  enabled: true,
+};
+function readForm() {
+  const v = getSetting('leadForm', null);
+  if (!v || typeof v !== 'object') return Object.assign({}, DEFAULT_FORM);
+  const inds = (Array.isArray(v.industries) ? v.industries : DEFAULT_FORM.industries)
+    .map(x => cleanText(x, 20)).filter(Boolean).slice(0, 12);
+  return {
+    title: cleanText(v.title, 40) || DEFAULT_FORM.title,
+    subtitle: cleanText(v.subtitle, 80) || DEFAULT_FORM.subtitle,
+    industries: inds.length ? inds : DEFAULT_FORM.industries,
+    enabled: v.enabled !== false,
+  };
 }
 
 // ============ 扫描任务 ============
@@ -271,6 +345,7 @@ async function runScan(opts) {
   if (!searchKw) throw new HttpError(400, '请填写关键词或启用至少一个词库');
   const maxItems = Math.min(100, Math.max(1, Number(opts.maxItems) || 30));
   const kwString = allKwString(rows);
+  const scoring = readScoring();
   const source = opts.source || 'manual';
 
   const runIns = db.prepare('INSERT INTO runs(platforms,note) VALUES(?,?)')
@@ -301,7 +376,7 @@ async function runScan(opts) {
     scanned += items.length;
     for (const it of items) {
       matched++;
-      const r = ingest(it, kwString, rows);
+      const r = ingest(it, kwString, rows, scoring);
       if (r.added) added++;
     }
   }
@@ -314,20 +389,39 @@ async function runScan(opts) {
   return { ok: true, mode, scanned, matched, added, runId, details };
 }
 
-// ============ 自动任务（每日定时扫描） ============
-const DEFAULT_AUTO = { enabled: false, time: '09:00', platforms: ['抖音', '小红书'], keyword: '' };
+// ============ 自动任务（每日多时段定时扫描） ============
+const DEFAULT_AUTO = { enabled: false, time: '09:00', times: ['09:00'], maxItems: 30, platforms: ['抖音', '小红书'], keyword: '' };
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+function cleanTimes(v) {
+  const list = Array.isArray(v) ? v : (v ? [v] : []);
+  const out = [];
+  for (const t of list) {
+    const s = String(t || '').trim();
+    if (TIME_RE.test(s) && !out.includes(s)) out.push(s);
+  }
+  return out.slice(0, 4).sort();
+}
 function readAutoScan() {
   const v = getSetting('autoScan', null);
-  if (!v || typeof v !== 'object') return Object.assign({}, DEFAULT_AUTO);
+  if (!v || typeof v !== 'object') return Object.assign({}, DEFAULT_AUTO, { times: DEFAULT_AUTO.times.slice() });
+  const times = cleanTimes(v.times && v.times.length ? v.times : v.time);
+  const finalTimes = times.length ? times : [DEFAULT_AUTO.time];
+  const mi = Number(v.maxItems);
   return {
     enabled: !!v.enabled,
-    time: /^([01]\d|2[0-3]):[0-5]\d$/.test(v.time || '') ? v.time : DEFAULT_AUTO.time,
+    time: finalTimes[0],
+    times: finalTimes,
+    maxItems: Number.isFinite(mi) ? Math.min(100, Math.max(1, Math.round(mi))) : DEFAULT_AUTO.maxItems,
     platforms: (Array.isArray(v.platforms) ? v.platforms : DEFAULT_AUTO.platforms).filter(p => ALLOWED_PLATFORMS.includes(p)),
     keyword: cleanText(v.keyword, 100),
   };
 }
 const pad2 = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+function nowLocal() {
+  const d = new Date();
+  return `${ymd(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
 
 async function checkAutoScan() {
   if (scanBusy) return;
@@ -335,20 +429,28 @@ async function checkAutoScan() {
   if (!cfg.enabled || !cfg.platforms.length) return;
   const now = new Date();
   const today = ymd(now);
-  if (getSetting('autoScanLastDate', '') === today) return;
-  const [hh, mm] = cfg.time.split(':').map(Number);
-  const sched = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0);
-  const diff = now.getTime() - sched.getTime();
-  if (diff < 0 || diff > 15 * 60 * 1000) return;
-  setSetting('autoScanLastDate', today);
-  scanBusy = true;
-  try {
-    const r = await runScan({ platforms: cfg.platforms, keyword: cfg.keyword, maxItems: 30, source: 'auto' });
-    console.log(`[自动任务] 完成：扫描 ${r.scanned} 入库 ${r.added}`);
-  } catch (e) {
-    console.error('[自动任务] 失败：', e.message);
-  } finally {
-    scanBusy = false;
+  // done 记录当天已执行过的时段，跨天自动清空
+  let done = getSetting('autoScanDone', null);
+  if (!done || typeof done !== 'object' || done.date !== today || !Array.isArray(done.slots)) done = { date: today, slots: [] };
+  for (const t of cfg.times) {
+    if (done.slots.includes(t)) continue;
+    const [hh, mm] = t.split(':').map(Number);
+    const sched = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0);
+    const diff = now.getTime() - sched.getTime();
+    if (diff < 0 || diff > 15 * 60 * 1000) continue;
+    done.slots.push(t);
+    setSetting('autoScanDone', done);
+    setSetting('autoScanLastDate', today);
+    scanBusy = true;
+    try {
+      const r = await runScan({ platforms: cfg.platforms, keyword: cfg.keyword, maxItems: cfg.maxItems, source: 'auto' });
+      console.log(`[自动任务 ${t}] 完成：扫描 ${r.scanned} 入库 ${r.added}`);
+    } catch (e) {
+      console.error(`[自动任务 ${t}] 失败：`, e.message);
+    } finally {
+      scanBusy = false;
+    }
+    return; // 单次轮询只执行一个时段
   }
 }
 const autoTimer = setInterval(checkAutoScan, 30 * 1000);
@@ -390,6 +492,7 @@ async function handle(req, res) {
   // ---------- 静态资源（无需登录，仅登录页与前端资源） ----------
   if (req.method === 'GET' || req.method === 'HEAD') {
     if (p === '/' || p === '/index.html') { staticFile(res, path.join(PUBLIC, 'index.html')); return; }
+    if (p === '/f' || p === '/f/') { staticFile(res, path.join(PUBLIC, 'form.html')); return; }
     if (p === '/favicon.ico') { res.writeHead(204, SEC_HEADERS); res.end(); return; }
     if (p.startsWith('/static/')) {
       const name = p.slice(8);
@@ -399,6 +502,53 @@ async function handle(req, res) {
       staticFile(res, target);
       return;
     }
+  }
+
+  // ---------- 公开留资表单（无需登录，限流 + 蜜罐 + 字段白名单） ----------
+  if (p === '/api/public/form' && req.method === 'GET') {
+    const rl = rateLimit('pubform:' + ip, 120, 60 * 1000);
+    if (!rl.ok) { json(res, 429, { ok: false, error: '请求过于频繁，请稍后再试' }, { 'Retry-After': String(rl.retryAfter) }); return; }
+    const f = readForm();
+    json(res, 200, { ok: true, enabled: f.enabled, title: f.title, subtitle: f.subtitle, industries: f.industries });
+    return;
+  }
+  if (p === '/api/public/lead' && req.method === 'POST') {
+    const rl = rateLimit('publead:' + ip, 8, 10 * 60 * 1000);
+    if (!rl.ok) { json(res, 429, { ok: false, error: '提交过于频繁，请稍后再试' }, { 'Retry-After': String(rl.retryAfter) }); return; }
+    let b;
+    try { b = await body(req, 8 * 1024); } catch (e) { json(res, e.status || 400, { ok: false, error: e.message }); return; }
+    // 蜜罐字段：正常用户看不到也不会填写，填了直接静默丢弃
+    if (cleanText(b.website, 100)) { json(res, 200, { ok: true }); return; }
+    const form = readForm();
+    if (!form.enabled) { json(res, 403, { ok: false, error: '表单暂未开放' }); return; }
+    const name = cleanText(b.name, 30);
+    const phone = cleanText(b.phone, 20).replace(/[\s-]/g, '');
+    const industry = cleanText(b.industry, 20) || '其他';
+    const demand = cleanText(b.demand, 500);
+    const pref = cleanText(b.pref, 20) || '电话';
+    if (name.length < 1) { json(res, 400, { ok: false, error: '请填写姓名' }); return; }
+    if (!/^1[3-9]\d{9}$/.test(phone)) { json(res, 400, { ok: false, error: '请填写正确的 11 位手机号' }); return; }
+    if (demand.length < 2) { json(res, 400, { ok: false, error: '请简单描述您的需求' }); return; }
+    if (!/^[\u4e00-\u9fa5A-Za-z0-9（）()·\s-]{1,20}$/.test(pref)) { json(res, 400, { ok: false, error: '期望联系方式格式不正确' }); return; }
+    const key = dedupKey('留资表单', phone + '|' + demand);
+    if (db.prepare('SELECT id FROM leads WHERE dedup_key=?').get(key)) { json(res, 200, { ok: true, dup: true }); return; }
+    const rows = keywordRows();
+    const kwString = allKwString(rows);
+    const content = `【留资表单】${industry}｜${demand}（期望联系：${pref}）`;
+    const sc = scoreLead({ content: demand, contact: 'form' }, kwString, readScoring());
+    // 留资表单自带联系方式，联系方式维度按权重给满；若被广告规则误杀则退回基础分，不丢真实留资
+    const contactScore = sc.rejected ? Math.round(readWeights().contact) : sc.contact;
+    const base = sc.rejected ? { kw: 0, intent: Math.round(readWeights().intent * 0.6), time: Math.round(readWeights().time * 0.6) } : { kw: sc.kw, intent: sc.intent, time: sc.time };
+    const score = Math.min(100, base.kw + base.intent + base.time + contactScore);
+    const industryFinal = rows.some(r => r.industry === industry) ? industry : (sc.rejected ? '其他' : classifyIndustry(content, rows));
+    const pubAt = nowLocal();
+    db.prepare(`INSERT INTO leads
+      (platform,author,content,industry,keywords,contact,score,score_kw,score_intent,score_time,score_contact,confidence,source_url,dedup_key,channel,status,message,published_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run('留资表单', maskName(name), content, industryFinal, (sc.hits || []).join(','), maskContact(phone),
+        score, base.kw, base.intent, base.time, contactScore, 0.96, '/f', key, '留资表单', '待触达', '', pubAt);
+    json(res, 200, { ok: true });
+    return;
   }
 
   // ---------- 鉴权接口（无需登录） ----------
@@ -460,21 +610,44 @@ async function handle(req, res) {
       const platform = cleanText(q.get('platform'), 20);
       const industry = cleanText(q.get('industry'), 30);
       const status = q.get('status');
+      const tab = q.get('tab');
       if (platform) { sql += ' AND platform=?'; args.push(platform); }
       if (industry) { sql += ' AND industry=?'; args.push(industry); }
       if (status) {
         if (!STATUSES.includes(status)) { json(res, 400, { ok: false, error: '无效状态' }); return; }
         sql += ' AND status=?'; args.push(status);
       }
+      if (tab) {
+        const TAB_SQL = {
+          review: "status='待触达' AND message IS NOT NULL AND message<>''",
+          todo: "status='待触达' AND (message IS NULL OR message='')",
+          sent: "status='已触达'",
+          replied: "status='已回复'",
+          won: "status='已成交'",
+          discarded: "status='已放弃'",
+        };
+        if (!TAB_SQL[tab]) { json(res, 400, { ok: false, error: '无效分组' }); return; }
+        sql += ' AND ' + TAB_SQL[tab];
+      }
       if (q.get('minScore')) {
         const ms = Number(q.get('minScore'));
         if (Number.isFinite(ms)) { sql += ' AND score>=?'; args.push(ms); }
       }
       const kw = cleanText(q.get('q'), 50);
-      if (kw) { sql += ' AND (content LIKE ? OR keywords LIKE ?)'; args.push('%' + kw + '%', '%' + kw + '%'); }
+      if (kw) { sql += ' AND (content LIKE ? OR keywords LIKE ? OR author LIKE ?)'; args.push('%' + kw + '%', '%' + kw + '%', '%' + kw + '%'); }
       sql += ' ORDER BY score DESC, collected_at DESC LIMIT 500';
       const rows = db.prepare(sql).all(...args);
       json(res, 200, { ok: true, total: rows.length, leads: rows });
+      return;
+    }
+
+    // ---------- 删除线索 ----------
+    if (p.startsWith('/api/leads/') && req.method === 'DELETE') {
+      const id = parseId(p.split('/').pop());
+      if (!id) { json(res, 400, { ok: false, error: '无效ID' }); return; }
+      const r = db.prepare('DELETE FROM leads WHERE id=?').run(id);
+      if (!r.changes) { json(res, 404, { ok: false, error: '线索不存在' }); return; }
+      json(res, 200, { ok: true });
       return;
     }
 
@@ -484,10 +657,14 @@ async function handle(req, res) {
       if (!id) { json(res, 400, { ok: false, error: '无效ID' }); return; }
       let b;
       try { b = await body(req); } catch (e) { json(res, e.status || 400, { ok: false, error: e.message }); return; }
+      const old = db.prepare('SELECT id,status FROM leads WHERE id=?').get(id);
+      if (!old) { json(res, 404, { ok: false, error: '线索不存在' }); return; }
       const fields = []; const vals = [];
       if (b.status !== undefined) {
         if (!STATUSES.includes(b.status)) { json(res, 400, { ok: false, error: '无效状态' }); return; }
         fields.push('status=?'); vals.push(b.status);
+        if (b.status === '待触达') { fields.push('touched_at=NULL'); }
+        else if (old.status === '待触达' && b.status !== '已放弃') { fields.push('touched_at=?'); vals.push(nowLocal()); }
       }
       if (b.channel !== undefined) {
         if (!CHANNELS.includes(b.channel)) { json(res, 400, { ok: false, error: '无效通道' }); return; }
@@ -503,6 +680,10 @@ async function handle(req, res) {
     }
 
     // ---------- 生成话术 ----------
+    if (p === '/api/draft/templates' && req.method === 'GET') {
+      json(res, 200, { ok: true, templates: DRAFT_TEMPLATES });
+      return;
+    }
     if (p === '/api/draft' && req.method === 'POST') {
       let b;
       try { b = await body(req); } catch (e) { json(res, e.status || 400, { ok: false, error: e.message }); return; }
@@ -510,11 +691,144 @@ async function handle(req, res) {
       if (!id) { json(res, 400, { ok: false, error: '无效线索ID' }); return; }
       const lead = db.prepare('SELECT * FROM leads WHERE id=?').get(id);
       if (!lead) { json(res, 404, { ok: false, error: '线索不存在' }); return; }
+      if (lead.status === '已放弃') { json(res, 409, { ok: false, error: '该线索已放弃，不能生成话术' }); return; }
       const channel = CHANNELS.includes(b.channel) ? b.channel : '站内私信';
-      const snippet = (lead.content || '').replace(/\s+/g, ' ').slice(0, 24);
-      const msg = `您好，看到您在找「${snippet}」，我们在这个领域有成熟经验，可以给您一份方案和报价参考，方便的话聊两句？`;
+      const msg = buildDraft(lead, b.template, channel, appOrigin(req));
       db.prepare('UPDATE leads SET message=?,channel=? WHERE id=?').run(msg, channel, id);
-      json(res, 200, { ok: true, message: msg });
+      json(res, 200, { ok: true, message: msg, channel });
+      return;
+    }
+    // 批量生成话术：ids 指定或按 minScore 筛选待触达且未生成话术的线索
+    if (p === '/api/drafts/batch' && req.method === 'POST') {
+      let b;
+      try { b = await body(req); } catch (e) { json(res, e.status || 400, { ok: false, error: e.message }); return; }
+      const template = DRAFT_TEMPLATES.some(t => t.id === b.template) ? b.template : 'friendly';
+      const channel = CHANNELS.includes(b.channel) ? b.channel : '站内私信';
+      const origin = appOrigin(req);
+      let leads = [];
+      if (Array.isArray(b.ids) && b.ids.length) {
+        const ids = b.ids.map(parseId).filter(Boolean).slice(0, 50);
+        if (!ids.length) { json(res, 400, { ok: false, error: '无效线索ID列表' }); return; }
+        const ph = ids.map(() => '?').join(',');
+        leads = db.prepare(`SELECT * FROM leads WHERE id IN (${ph}) AND status='待触达'`).all(...ids);
+      } else {
+        const ms = Number(b.minScore);
+        const minScore = Number.isFinite(ms) ? Math.min(100, Math.max(0, ms)) : 80;
+        leads = db.prepare("SELECT * FROM leads WHERE status='待触达' AND (message IS NULL OR message='') AND score>=? ORDER BY score DESC LIMIT 50").all(minScore);
+      }
+      const upd = db.prepare('UPDATE leads SET message=?,channel=? WHERE id=?');
+      let count = 0;
+      for (const l of leads) {
+        if (l.status !== '待触达') continue;
+        upd.run(buildDraft(l, template, channel, origin), channel, l.id);
+        count++;
+      }
+      json(res, 200, { ok: true, count });
+      return;
+    }
+
+    // ---------- 意向模型（权重配置） ----------
+    if (p === '/api/scoring' && req.method === 'GET') {
+      json(res, 200, { ok: true, weights: readWeights(), defaults: DEFAULT_WEIGHTS, rules: readRules() });
+      return;
+    }
+    if (p === '/api/scoring' && req.method === 'PUT') {
+      let b;
+      try { b = await body(req); } catch (e) { json(res, e.status || 400, { ok: false, error: e.message }); return; }
+      const src = b.weights && typeof b.weights === 'object' ? b.weights : null;
+      if (!src) { json(res, 400, { ok: false, error: '缺少 weights 配置' }); return; }
+      const w = {};
+      for (const k of ['kw', 'intent', 'time', 'contact']) {
+        const n = Number(src[k]);
+        if (!Number.isFinite(n) || n < 0 || n > 100) { json(res, 400, { ok: false, error: '权重需为 0-100 的数字' }); return; }
+        w[k] = Math.round(n);
+      }
+      if (w.kw + w.intent + w.time + w.contact !== 100) { json(res, 400, { ok: false, error: '四项权重之和必须等于 100' }); return; }
+      setSetting('scoreWeights', w);
+      json(res, 200, { ok: true, weights: w });
+      return;
+    }
+    // 重新计算现有线索分数：按当前权重与规则对全部线索重打分（不改变线索状态）
+    if (p === '/api/scoring/rescore' && req.method === 'POST') {
+      const scoring = readScoring();
+      const rows = keywordRows();
+      const kwString = allKwString(rows);
+      const all = db.prepare('SELECT * FROM leads').all();
+      const upd = db.prepare('UPDATE leads SET score=?,score_kw=?,score_intent=?,score_time=?,score_contact=?,confidence=? WHERE id=?');
+      let n = 0;
+      for (const l of all) {
+        if (l.platform === '留资表单') continue; // 表单留资不做重算，避免降级真实客户
+        const sc = scoreLead({ content: l.content, contact: l.contact }, kwString, scoring);
+        const sc2 = sc.rejected ? { score: 0, kw: 0, intent: 0, time: 0, contact: 0 } : sc;
+        upd.run(sc.rejected ? Math.min(40, l.score) : sc2.score, sc2.kw, sc2.intent, sc2.time, sc2.contact, sc.confidence || l.confidence, l.id);
+        n++;
+      }
+      json(res, 200, { ok: true, rescored: n });
+      return;
+    }
+
+    // ---------- 行业预设库 ----------
+    if (p === '/api/industries' && req.method === 'GET') {
+      const kws = db.prepare('SELECT * FROM keywords').all();
+      const counts = {};
+      for (const r of db.prepare('SELECT industry, COUNT(*) c FROM leads GROUP BY industry').all()) counts[r.industry] = r.c;
+      const presetNames = new Set(INDUSTRY_PRESETS.map(x => x.name));
+      const list = INDUSTRY_PRESETS.map(p => {
+        const k = kws.find(x => x.industry === p.name);
+        return Object.assign({}, p, { enabled: !!(k && k.enabled), hasKw: !!k, leadCount: counts[p.name] || 0, preset: true });
+      });
+      for (const k of kws) {
+        if (presetNames.has(k.industry)) continue;
+        list.push({ icon: (k.industry || '自').slice(0, 1), name: k.industry, include_kw: k.include_kw, exclude_kw: k.exclude_kw || '', enabled: !!k.enabled, hasKw: true, leadCount: counts[k.industry] || 0, preset: false });
+      }
+      json(res, 200, { ok: true, industries: list, packs: INDUSTRY_PACKS });
+      return;
+    }
+    if (p === '/api/industries/apply' && req.method === 'POST') {
+      let b;
+      try { b = await body(req); } catch (e) { json(res, e.status || 400, { ok: false, error: e.message }); return; }
+      const names = Array.isArray(b.names) ? b.names : [b.name];
+      let applied = 0;
+      for (const raw of names.slice(0, 25)) {
+        const pset = INDUSTRY_PRESETS.find(x => x.name === cleanText(raw, 30));
+        if (!pset) continue;
+        const exist = db.prepare('SELECT id FROM keywords WHERE industry=?').get(pset.name);
+        if (exist) db.prepare('UPDATE keywords SET enabled=1 WHERE id=?').run(exist.id);
+        else db.prepare('INSERT INTO keywords(industry,include_kw,exclude_kw,enabled) VALUES(?,?,?,1)').run(pset.name, pset.include_kw, pset.exclude_kw);
+        applied++;
+      }
+      if (!applied) { json(res, 400, { ok: false, error: '没有匹配的行业预设' }); return; }
+      json(res, 200, { ok: true, applied });
+      return;
+    }
+    if (p === '/api/industries/disable' && req.method === 'POST') {
+      let b;
+      try { b = await body(req); } catch (e) { json(res, e.status || 400, { ok: false, error: e.message }); return; }
+      const name = cleanText(b.name, 30);
+      if (!name) { json(res, 400, { ok: false, error: '缺少行业名称' }); return; }
+      db.prepare('UPDATE keywords SET enabled=0 WHERE industry=?').run(name);
+      json(res, 200, { ok: true });
+      return;
+    }
+
+    // ---------- 平台接入 ----------
+    if (p === '/api/platforms' && req.method === 'GET') {
+      json(res, 200, {
+        ok: true,
+        cliReady: collector.cliReady(),
+        platforms: ALLOWED_PLATFORMS.map(name => {
+          const meta = PLATFORM_DESC[name] || {};
+          const searchable = collector.SEARCH_OK.has(name);
+          const logged = collector.isLoggedIn(name);
+          return {
+            name, code: meta.code || '', char: meta.char || name.slice(0, 1), desc: meta.desc || '',
+            method: searchable ? (meta.method || '关键词搜索') : (meta.method || '演示数据'),
+            searchable, logged,
+            state: !searchable ? 'demo' : (logged ? 'real' : 'demo'),
+            loginCmd: searchable ? `./login.sh ${meta.code || ''}` : '',
+          };
+        }),
+      });
       return;
     }
 
@@ -568,27 +882,88 @@ async function handle(req, res) {
       return;
     }
 
-    // ---------- 自动任务设置 ----------
+    // ---------- 自动化设置（定时任务 + 过滤规则） ----------
     if (p === '/api/settings' && req.method === 'GET') {
-      json(res, 200, { ok: true, autoScan: readAutoScan(), lastAutoScanDate: getSetting('autoScanLastDate', null), platforms: ALLOWED_PLATFORMS });
+      json(res, 200, { ok: true, autoScan: readAutoScan(), rules: readRules(), lastAutoScanDate: getSetting('autoScanLastDate', null), platforms: ALLOWED_PLATFORMS });
       return;
     }
     if (p === '/api/settings' && req.method === 'PUT') {
       let b;
       try { b = await body(req); } catch (e) { json(res, e.status || 400, { ok: false, error: e.message }); return; }
-      const a = b.autoScan;
-      if (!a || typeof a !== 'object') { json(res, 400, { ok: false, error: '缺少 autoScan 配置' }); return; }
-      if (a.time !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(a.time))) { json(res, 400, { ok: false, error: '时间格式应为 HH:MM' }); return; }
-      const platforms = (Array.isArray(a.platforms) ? a.platforms : []).filter(x => ALLOWED_PLATFORMS.includes(x));
-      if (a.enabled && !platforms.length) { json(res, 400, { ok: false, error: '开启自动任务需至少选择一个平台' }); return; }
-      const cfg = {
-        enabled: !!a.enabled,
-        time: a.time || '09:00',
-        platforms: platforms.length ? platforms : DEFAULT_AUTO.platforms,
-        keyword: cleanText(a.keyword, 100),
-      };
-      setSetting('autoScan', cfg);
-      json(res, 200, { ok: true, autoScan: cfg });
+      let rulesOut = null;
+      if (b.rules !== undefined) {
+        if (!b.rules || typeof b.rules !== 'object') { json(res, 400, { ok: false, error: 'rules 配置格式错误' }); return; }
+        const r = { excludeAds: b.rules.excludeAds !== false };
+        setSetting('rules', r);
+        rulesOut = r;
+      }
+      let cfgOut = null;
+      if (b.autoScan !== undefined) {
+        const a = b.autoScan;
+        if (!a || typeof a !== 'object') { json(res, 400, { ok: false, error: '缺少 autoScan 配置' }); return; }
+        const cur = readAutoScan();
+        let times = cur.times;
+        if (a.times !== undefined || a.time !== undefined) {
+          const raw = a.times !== undefined ? a.times : [a.time];
+          if (!Array.isArray(raw) || !raw.length || raw.length > 4) { json(res, 400, { ok: false, error: '时间格式应为 HH:MM，最多 4 个时段' }); return; }
+          for (const t of raw) {
+            if (!TIME_RE.test(String(t))) { json(res, 400, { ok: false, error: '时间格式应为 HH:MM' }); return; }
+          }
+          times = cleanTimes(raw);
+          if (!times.length) { json(res, 400, { ok: false, error: '时间格式应为 HH:MM' }); return; }
+        }
+        const platforms = (Array.isArray(a.platforms) ? a.platforms : []).filter(x => ALLOWED_PLATFORMS.includes(x));
+        if (a.enabled && !platforms.length) { json(res, 400, { ok: false, error: '开启自动任务需至少选择一个平台' }); return; }
+        let maxItems = cur.maxItems;
+        if (a.maxItems !== undefined) {
+          const mi = Number(a.maxItems);
+          if (!Number.isFinite(mi) || mi < 1 || mi > 100) { json(res, 400, { ok: false, error: '单平台采集条数需在 1-100 之间' }); return; }
+          maxItems = Math.round(mi);
+        }
+        cfgOut = {
+          enabled: !!a.enabled,
+          time: times[0],
+          times,
+          maxItems,
+          platforms: platforms.length ? platforms : DEFAULT_AUTO.platforms,
+          keyword: cleanText(a.keyword, 100),
+        };
+        setSetting('autoScan', cfgOut);
+      }
+      if (!cfgOut && !rulesOut) { json(res, 400, { ok: false, error: '缺少 autoScan 或 rules 配置' }); return; }
+      json(res, 200, { ok: true, autoScan: cfgOut || readAutoScan(), rules: rulesOut || readRules() });
+      return;
+    }
+
+    // ---------- 留资表单配置与提交记录 ----------
+    if (p === '/api/form' && req.method === 'GET') {
+      const form = readForm();
+      const total = db.prepare("SELECT COUNT(*) c FROM leads WHERE platform='留资表单'").get().c;
+      const submissions = db.prepare("SELECT id,author,contact,industry,content,score,status,channel,message,collected_at FROM leads WHERE platform='留资表单' ORDER BY id DESC LIMIT 20").all();
+      json(res, 200, { ok: true, form, total, submissions, publicPath: '/f' });
+      return;
+    }
+    if (p === '/api/form' && req.method === 'PUT') {
+      let b;
+      try { b = await body(req); } catch (e) { json(res, e.status || 400, { ok: false, error: e.message }); return; }
+      const cur = readForm();
+      const title = b.title !== undefined ? cleanText(b.title, 40) : cur.title;
+      const subtitle = b.subtitle !== undefined ? cleanText(b.subtitle, 80) : cur.subtitle;
+      let industries = cur.industries;
+      if (b.industries !== undefined) {
+        const arr = Array.isArray(b.industries) ? b.industries : String(b.industries || '').split(/[,，\n]/);
+        const cleaned = [];
+        for (const x of arr) {
+          const s = cleanText(x, 20);
+          if (s && !cleaned.includes(s)) cleaned.push(s);
+        }
+        if (!cleaned.length || cleaned.length > 12) { json(res, 400, { ok: false, error: '行业选项需为 1-12 个' }); return; }
+        industries = cleaned;
+      }
+      if (!title || !subtitle) { json(res, 400, { ok: false, error: '标题和说明不能为空' }); return; }
+      const form = { title, subtitle, industries, enabled: b.enabled !== undefined ? !!b.enabled : cur.enabled };
+      setSetting('leadForm', form);
+      json(res, 200, { ok: true, form });
       return;
     }
 
@@ -596,37 +971,125 @@ async function handle(req, res) {
     if (p === '/api/stats' && req.method === 'GET') {
       const total = db.prepare('SELECT COUNT(*) c FROM leads').get().c;
       const high = db.prepare('SELECT COUNT(*) c FROM leads WHERE score>=80').get().c;
-      const touched = db.prepare("SELECT COUNT(*) c FROM leads WHERE status!='待触达'").get().c;
-      const replied = db.prepare("SELECT COUNT(*) c FROM leads WHERE status='已回复'").get().c;
+      const touched = db.prepare("SELECT COUNT(*) c FROM leads WHERE status IN ('已触达','已回复','已成交')").get().c;
+      const replied = db.prepare("SELECT COUNT(*) c FROM leads WHERE status IN ('已回复','已成交')").get().c;
+      const won = db.prepare("SELECT COUNT(*) c FROM leads WHERE status='已成交'").get().c;
+      const discarded = db.prepare("SELECT COUNT(*) c FROM leads WHERE status='已放弃'").get().c;
       const byPlatform = db.prepare('SELECT platform, COUNT(*) c FROM leads GROUP BY platform ORDER BY c DESC').all();
       const byIndustry = db.prepare('SELECT industry, COUNT(*) c FROM leads GROUP BY industry ORDER BY c DESC LIMIT 8').all();
-      json(res, 200, { ok: true, total, high, touched, replied, byPlatform, byIndustry });
+      // 近 7 天趋势：发现 = 当日采集入库，触达 = 当日首次推进
+      const trend = [];
+      const now = new Date();
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+        const day = ymd(d);
+        const found = db.prepare('SELECT COUNT(*) c FROM leads WHERE date(collected_at)=?').get(day).c;
+        const tch = db.prepare('SELECT COUNT(*) c FROM leads WHERE date(touched_at)=?').get(day).c;
+        trend.push({ d: day.slice(5), found, touched: tch });
+      }
+      const agg = db.prepare('SELECT COALESCE(SUM(scanned),0) s, COALESCE(SUM(matched),0) m, COALESCE(SUM(added),0) a, COUNT(*) r FROM runs').get();
+      const funnel = { scanned: agg.s, matched: agg.m, added: total, touched, replied, won };
+      const top = db.prepare('SELECT id,platform,author,content,industry,score,status,channel FROM leads ORDER BY score DESC, collected_at DESC LIMIT 5').all();
+      json(res, 200, { ok: true, total, high, touched, replied, won, discarded, byPlatform, byIndustry, trend, funnel, top });
       return;
     }
 
     // ---------- 运行日志 ----------
     if (p === '/api/runs' && req.method === 'GET') {
-      json(res, 200, { ok: true, runs: db.prepare('SELECT * FROM runs ORDER BY id DESC LIMIT 30').all() });
+      json(res, 200, { ok: true, runs: db.prepare('SELECT * FROM runs ORDER BY id DESC LIMIT 50').all() });
       return;
     }
-
-    // ---------- 导出 ----------
-    if (p === '/api/export' && req.method === 'GET') {
-      const q = url.searchParams;
-      const format = q.get('format') === 'json' ? 'json' : 'csv';
-      let sql = 'SELECT * FROM leads WHERE 1=1';
-      const args = [];
-      const industry = cleanText(q.get('industry'), 30);
-      if (industry) { sql += ' AND industry=?'; args.push(industry); }
-      if (q.get('minScore')) { const ms = Number(q.get('minScore')); if (Number.isFinite(ms)) { sql += ' AND score>=?'; args.push(ms); } }
-      sql += ' ORDER BY score DESC LIMIT 5000';
-      const rows = db.prepare(sql).all(...args);
-      if (format === 'json') { json(res, 200, { ok: true, data: rows }); return; }
-      const cols = ['id', 'platform', 'author', 'content', 'industry', 'keywords', 'contact', 'score', 'channel', 'status', 'source_url', 'collected_at'];
+    if (p === '/api/runs/export' && req.method === 'GET') {
+      const rows = db.prepare('SELECT * FROM runs ORDER BY id DESC LIMIT 1000').all();
+      const cols = ['id', 'started_at', 'platforms', 'scanned', 'matched', 'added', 'status', 'note'];
       const csv = '\uFEFF' + cols.join(',') + '\r\n' + rows.map(r => cols.map(c => csvCell(r[c])).join(',')).join('\r\n');
       res.writeHead(200, Object.assign({
         'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': 'attachment; filename="leads.csv"',
+        'Content-Disposition': 'attachment; filename="runs.csv"',
+        'Cache-Control': 'no-store',
+      }, SEC_HEADERS));
+      res.end(csv);
+      return;
+    }
+
+    // ---------- 导出线索（CSV / JSON / XLSX，支持筛选） ----------
+    function exportRows(q) {
+      let sql = 'SELECT * FROM leads WHERE 1=1';
+      const args = [];
+      const industry = cleanText(q.get('industry'), 30);
+      const platform = cleanText(q.get('platform'), 20);
+      const status = q.get('status');
+      const channel = q.get('channel');
+      if (industry) { sql += ' AND industry=?'; args.push(industry); }
+      if (platform) { sql += ' AND platform=?'; args.push(platform); }
+      if (status) {
+        if (!STATUSES.includes(status)) return { error: '无效状态' };
+        sql += ' AND status=?'; args.push(status);
+      }
+      if (channel) {
+        if (!CHANNELS.includes(channel)) return { error: '无效通道' };
+        sql += ' AND channel=?'; args.push(channel);
+      }
+      if (q.get('minScore')) {
+        const ms = Number(q.get('minScore'));
+        if (Number.isFinite(ms)) { sql += ' AND score>=?'; args.push(ms); }
+      }
+      if (q.get('days')) {
+        const days = Number(q.get('days'));
+        if (Number.isFinite(days) && days >= 1 && days <= 365) {
+          sql += " AND collected_at >= datetime('now','localtime',?)"; args.push('-' + Math.round(days) + ' days');
+        }
+      }
+      sql += ' ORDER BY score DESC, collected_at DESC LIMIT 5000';
+      return { rows: db.prepare(sql).all(...args) };
+    }
+    if (p === '/api/export/preview' && req.method === 'GET') {
+      const r = exportRows(url.searchParams);
+      if (r.error) { json(res, 400, { ok: false, error: r.error }); return; }
+      const inds = db.prepare('SELECT DISTINCT industry FROM leads ORDER BY industry').all().map(x => x.industry);
+      const plats = db.prepare('SELECT DISTINCT platform FROM leads ORDER BY platform').all().map(x => x.platform);
+      json(res, 200, { ok: true, count: r.rows.length, industries: inds, platforms: plats });
+      return;
+    }
+    if (p === '/api/export' && req.method === 'GET') {
+      const q = url.searchParams;
+      const format = ['json', 'xlsx'].includes(q.get('format')) ? q.get('format') : 'csv';
+      const r = exportRows(q);
+      if (r.error) { json(res, 400, { ok: false, error: r.error }); return; }
+      const rows = r.rows;
+      const stamp = ymd(new Date());
+      if (format === 'json') {
+        const body = JSON.stringify({ exported_at: nowLocal(), total: rows.length, leads: rows }, null, 2);
+        res.writeHead(200, Object.assign({
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': `attachment; filename="leads-${stamp}.json"`,
+          'Cache-Control': 'no-store',
+        }, SEC_HEADERS));
+        res.end(body);
+        return;
+      }
+      const cols = ['platform', 'author', 'contact', 'content', 'industry', 'keywords', 'score', 'score_kw', 'score_intent', 'score_time', 'score_contact', 'confidence', 'channel', 'status', 'message', 'source_url', 'collected_at', 'published_at', 'touched_at'];
+      if (format === 'xlsx') {
+        const headers = ['平台', '作者', '联系方式', '需求内容', '行业', '命中关键词', '意向分', '关键词分', '需求分', '时效分', '联系方式分', '置信度', '触达通道', '状态', '话术', '来源链接', '采集时间', '发布时间', '首次触达时间'];
+        const data = rows.map(row => cols.map(c => {
+          const v = row[c];
+          if (['score', 'score_kw', 'score_intent', 'score_time', 'score_contact', 'confidence'].includes(c)) return Number(v) || 0;
+          return v == null ? '' : String(v);
+        }));
+        const buf = buildXlsx(headers, data, '线索');
+        res.writeHead(200, Object.assign({
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="leads-${stamp}.xlsx"`,
+          'Cache-Control': 'no-store',
+        }, SEC_HEADERS));
+        res.end(buf);
+        return;
+      }
+      const headers = ['平台', '作者', '联系方式', '需求内容', '行业', '命中关键词', '意向分', '关键词分', '需求分', '时效分', '联系方式分', '置信度', '触达通道', '状态', '话术', '来源链接', '采集时间', '发布时间', '首次触达时间'];
+      const csv = '\uFEFF' + headers.join(',') + '\r\n' + rows.map(row => cols.map(c => csvCell(row[c])).join(',')).join('\r\n');
+      res.writeHead(200, Object.assign({
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="leads-${stamp}.csv"`,
         'Cache-Control': 'no-store',
       }, SEC_HEADERS));
       res.end(csv);
@@ -646,6 +1109,9 @@ async function handle(req, res) {
         })),
         platforms: ALLOWED_PLATFORMS,
         autoScan: readAutoScan(),
+        rules: readRules(),
+        weights: readWeights(),
+        formEnabled: readForm().enabled,
         lastAutoScanDate: getSetting('autoScanLastDate', null),
       });
       return;

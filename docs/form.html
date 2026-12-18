@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#4f46e5">
+<meta name="robots" content="noindex,nofollow">
+<title>需求登记</title>
+<link rel="stylesheet" href="./static/form.css">
+</head>
+<body>
+<div class="fh">
+  <div class="fbrand">◈ 线索雷达 · 需求登记</div>
+  <div class="fcard">
+    <div class="fhead"><h1 id="fTitle">获取专属方案与报价</h1><p id="fSub">留下需求，我们会在 24 小时内联系您</p></div>
+    <form id="leadForm" novalidate autocomplete="on">
+      <div class="ff"><label for="fName">姓名 *</label><input id="fName" name="name" maxlength="30" placeholder="请输入您的称呼" required autocomplete="name"></div>
+      <div class="ff"><label for="fPhone">手机号 *</label><input id="fPhone" name="phone" type="tel" inputmode="numeric" maxlength="11" placeholder="请输入 11 位手机号" required autocomplete="tel"></div>
+      <div class="ff"><label for="fInd">所属行业 *</label><select id="fInd" name="industry" required></select></div>
+      <div class="ff"><label for="fDemand">需求描述 *</label><textarea id="fDemand" name="demand" maxlength="500" placeholder="简单描述您的需求，例如：广州白云区 300 平办公室装修，月底要完工" required></textarea></div>
+      <div class="ff"><label for="fPref">期望联系方式（选填）</label><select id="fPref" name="pref"><option value="电话">电话</option><option value="微信">微信</option><option value="短信">短信</option></select></div>
+      <div class="hp" aria-hidden="true"><label for="fWeb">请勿填写此项</label><input id="fWeb" name="website" tabindex="-1" autocomplete="off"></div>
+      <button class="fbtn" id="fBtn" type="submit">提交需求</button>
+      <div class="ferr" id="fErr" role="alert"></div>
+    </form>
+    <div class="fdone" id="fDone" hidden>
+      <div class="ficon">✓</div>
+      <h2>提交成功</h2>
+      <p>我们已收到您的需求，会在 24 小时内通过您选择的方式联系您。</p>
+      <button class="fbtn ghost" id="fAgain" type="button">再填一份</button>
+    </div>
+    <div class="ffoot">您的信息仅用于本次需求沟通，手机号在系统中脱敏存储。</div>
+  </div>
+</div>
+<script src="./static/form.js"></script>
+</body>
+</html>
