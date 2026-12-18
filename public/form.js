@@ -2,6 +2,9 @@
 'use strict';
 (function () {
   var $ = function (id) { return document.getElementById(id); };
+  // 同源部署（隧道 /f）时为空；GitHub Pages 静态页通过 meta lr-api 指向后端
+  var meta = document.querySelector('meta[name="lr-api"]');
+  var API_BASE = ((meta && meta.content) || '').replace(/\/+$/, '');
   var busy = false;
 
   function showError(msg) {
@@ -9,7 +12,7 @@
   }
 
   function load() {
-    fetch('/api/public/form', { headers: { 'Accept': 'application/json' } })
+    fetch(API_BASE + '/api/public/form', { headers: { 'Accept': 'application/json' } })
       .then(function (r) { return r.json(); })
       .then(function (d) {
         if (!d || !d.ok) throw new Error('加载失败');
@@ -55,7 +58,7 @@
     var btn = $('fBtn');
     btn.disabled = true;
     btn.textContent = '提交中…';
-    fetch('/api/public/lead', {
+    fetch(API_BASE + '/api/public/lead', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: name, phone: phone, industry: industry, demand: demand, pref: pref, website: web }),

@@ -24,8 +24,9 @@ const url = process.env.URL || "";
 let h = fs.readFileSync("public/index.html", "utf8");
 h = h.replace(/(<meta name="lr-api" content=")[^"]*(")/, (m, a, b) => a + url + b);
 fs.writeFileSync("docs/index.html", h);
-// Pages 上直接访问 /leadradar/form.html 时静态资源在 /leadradar/static/，改写相对路径
+// Pages 上直接访问 /leadradar/form.html 时静态资源在 /leadradar/static/，改写相对路径，并注入后端地址
 let f = fs.readFileSync("public/form.html", "utf8");
+f = f.replace(/(<meta name="lr-api" content=")[^"]*(")/, (m, a, b) => a + url + b);
 f = f.replace(/(href|src)="\/static\//g, "$1=\"./static/");
 fs.writeFileSync("docs/form.html", f);
 '
