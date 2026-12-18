@@ -991,6 +991,8 @@ async function boot() {
 
 (async function init() {
   $('loginForm').addEventListener('submit', submitLogin);
+  // GitHub Pages 上没有后端：直接进入静态版，不再探测 /api
+  if (OFF && /\.github\.io$/i.test(location.hostname)) { enterOffline(); return; }
   try {
     const r = await fetch(API_BASE + '/api/auth/check', { credentials: 'same-origin', headers: authHeaders() });
     const ct = r.headers.get('content-type') || '';

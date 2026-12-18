@@ -4,10 +4,12 @@
 
 ## 在线工作台（GitHub Pages）
 
-- 地址：https://hollandly.github.io/leadradar/
-- 前端是 `docs/` 下的纯静态页面；接口地址由 `docs/index.html` 的 `meta[name="lr-api"]` 指定（当前为隧道地址），使用 Bearer 会话令牌鉴权，CORS 仅放行 `https://hollandly.github.io`。
-- 后端是 Node 22 单端口服务、零第三方依赖（内置 `http` + `sqlite`），本机或服务器运行 `node server.js` 即可；公网暴露通过 HTTPS 隧道（`./share.sh`）。
-- 隧道地址变化后：`./build-docs.sh` 重建 `docs/` → 提交并推送 → Pages 一分钟内生效，页面地址不变。
+- 地址：https://hollandly.github.io/leadradar/ （永久可访问，不依赖任何隧道）
+- **静态版模式（默认）**：`docs/` 是纯静态页面，`meta[name="lr-api"]` 留空。页面在 GitHub Pages 上直接进入离线数据层（`docs/static/offline.js` + `snapshot.js`）：
+  - 数据来自 `node build-snapshot.js` 生成的快照（本机后端导出，联系方式已脱敏）；
+  - 所有操作（状态推进、生成话术、词库/权重/规则/表单配置、留资提交、CSV/JSON 导出）都可用，改动保存在**本机浏览器 localStorage**，每台设备互不影响，可随时清站点数据重置；
+  - 不支持：实时扫描（`/api/scan` 会提示需本机后端）、XLSX（自动降级为 CSV）。
+- **在线版模式**：本机 `node server.js` 起后端后，`./build-docs.sh <公网后端URL>` 把 `lr-api` 指向一个可用后端，前端即走真实接口（登录/采集/跨端共享 SQLite）。无参调用 `./build-docs.sh` 会回到静态版。
 
 ## 功能总览（13 个视图，对齐原型）
 

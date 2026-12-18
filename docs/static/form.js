@@ -36,6 +36,10 @@
   function offline() { return window.LR_OFFLINE && window.LR_SNAPSHOT ? window.LR_OFFLINE : null; }
 
   function load() {
+    if (offline() && /\.github\.io$/i.test(location.hostname)) {
+      offline().handle('/api/public/form').then(renderForm).catch(function () { showError('表单加载失败，请刷新重试'); });
+      return;
+    }
     fetch(API_BASE + '/api/public/form', { headers: { 'Accept': 'application/json' } })
       .then(function (r) {
         var ct = r.headers.get('content-type') || '';
@@ -80,6 +84,12 @@
       btn.disabled = false;
       btn.textContent = '提交需求';
     }
+    function sendOffline() {
+      offline().handle('/api/public/lead', { method: 'POST', body: JSON.stringify(payload) })
+        .then(done)
+        .catch(function (err2) { fail(err2); });
+    }
+    if (offline() && /\.github\.io$/i.test(location.hostname)) { sendOffline(); return; }
     fetch(API_BASE + '/api/public/lead', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -95,12 +105,7 @@
         done();
       })
       .catch(function (e) {
-        if (offline() && (e.message === 'offline' || e.message === 'Failed to fetch' || e instanceof TypeError)) {
-          offline().handle('/api/public/lead', { method: 'POST', body: JSON.stringify(payload) })
-            .then(done)
-            .catch(function (err2) { fail(err2); });
-          return;
-        }
+        if (offline() && (e.message === 'offline' || e.message === 'Failed to fetch' || e instanceof TypeError)) { sendOffline(); return; }
         fail(e);
       });
   }
