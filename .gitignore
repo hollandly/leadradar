@@ -1,0 +1,9 @@
+node_modules/
+data/
+bin/
+vendor/
+.workbuddy/
+.DS_Store
+*.log
+.env
+.env.*
