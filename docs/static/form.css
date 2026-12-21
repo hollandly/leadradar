@@ -1,31 +1,58 @@
+/* 留资表单 · v2.1 视觉升级 */
 *{box-sizing:border-box;margin:0;padding:0}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
-body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#0f172a;font-size:14px;line-height:1.55;background:radial-gradient(1000px 520px at 12% 0%,#312e81 0%,#111827 52%,#0b1220 100%);min-height:100vh;-webkit-font-smoothing:antialiased}
-.fh{max-width:520px;margin:0 auto;padding:26px 16px 40px;padding-bottom:calc(40px + env(safe-area-inset-bottom))}
-.fbrand{color:#c7d2fe;font-size:12px;letter-spacing:1px;font-weight:650;margin-bottom:14px;text-align:center}
-.fcard{background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.45)}
-.fhead{padding:24px 22px 20px;background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff}
-.fhead h1{font-size:21px;font-weight:750;letter-spacing:-.3px;margin-bottom:6px}
-.fhead p{font-size:12.5px;opacity:.9;line-height:1.7}
-#leadForm{padding:20px 22px 18px}
-.ff{margin-bottom:14px}
-.ff label{display:block;font-size:12px;font-weight:700;color:#475569;margin-bottom:6px}
-.ff input,.ff select,.ff textarea{width:100%;padding:11px 12px;border:1px solid #e2e8f0;border-radius:10px;font-size:14px;outline:none;background:#fff;font-family:inherit;color:#0f172a;min-height:44px}
-.ff textarea{min-height:96px;resize:vertical;line-height:1.7}
-.ff input:focus,.ff select:focus,.ff textarea:focus{border-color:#4f46e5;box-shadow:0 0 0 3px rgba(79,70,229,.13)}
-.fbtn{width:100%;padding:13px;border:none;border-radius:11px;background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;font-size:15px;font-weight:700;cursor:pointer;min-height:48px;font-family:inherit;box-shadow:0 6px 16px rgba(79,70,229,.3)}
-.fbtn:disabled{opacity:.65;cursor:not-allowed}
-.fbtn.ghost{background:#fff;color:#4f46e5;border:1px solid #c7d2fe;box-shadow:none;margin-top:14px}
-.ferr{min-height:18px;font-size:12px;color:#e11d48;margin-top:9px;text-align:center}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  color:#1e293b;font-size:14px;line-height:1.6;min-height:100vh;
+  background:linear-gradient(160deg,#eef2ff 0%,#f6f8fc 45%,#e8f4f8 100%);
+  -webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;
+  position:relative;overflow-x:hidden;
+}
+body::before,body::after{content:"";position:fixed;border-radius:50%;filter:blur(2px);pointer-events:none;z-index:0}
+body::before{width:420px;height:420px;top:-160px;left:-120px;background:radial-gradient(circle,rgba(99,102,241,.2),transparent 70%)}
+body::after{width:380px;height:380px;bottom:-150px;right:-100px;background:radial-gradient(circle,rgba(14,165,183,.18),transparent 70%)}
+.fh{max-width:520px;margin:0 auto;padding:32px 16px 44px;padding-bottom:calc(44px + env(safe-area-inset-bottom));position:relative;z-index:1}
+.fbrand{color:#5b5bd6;font-size:11px;letter-spacing:2px;font-weight:750;text-align:center;margin-bottom:16px;text-transform:uppercase}
+.fcard{background:#fff;border:1px solid rgba(226,232,240,.9);border-radius:20px;overflow:hidden;box-shadow:0 2px 6px rgba(15,23,42,.03),0 24px 60px rgba(15,23,42,.1)}
+.fhead{padding:28px 24px 24px;color:#fff;background:linear-gradient(135deg,#5b5bd6 0%,#7c3aed 55%,#0ea5b7 140%);position:relative;overflow:hidden}
+.fhead::after{content:"";position:absolute;width:160px;height:160px;border-radius:50%;right:-50px;top:-70px;background:rgba(255,255,255,.1)}
+.fhead h1{font-size:22px;font-weight:800;letter-spacing:-.5px;margin-bottom:8px;position:relative}
+.fhead p{font-size:12.5px;opacity:.92;line-height:1.75;position:relative}
+#leadForm{padding:24px 24px 20px}
+.ff{margin-bottom:16px}
+.ff label{display:block;font-size:12px;font-weight:700;color:#475569;margin-bottom:7px}
+.ff input,.ff select,.ff textarea{
+  width:100%;padding:12px 13px;border:1px solid #e2e8f0;border-radius:11px;
+  font-size:14px;outline:none;background:#fbfcff;font-family:inherit;color:#0f172a;
+  min-height:46px;transition:.18s;box-shadow:0 1px 2px rgba(15,23,42,.02);
+}
+.ff textarea{min-height:104px;resize:vertical;line-height:1.75}
+.ff input::placeholder,.ff textarea::placeholder{color:#a5b0c1}
+.ff input:focus,.ff select:focus,.ff textarea:focus{
+  border-color:#a5b4fc;background:#fff;box-shadow:0 0 0 4px rgba(99,102,241,.12)
+}
+.fbtn{
+  width:100%;padding:14px;border:none;border-radius:12px;
+  background:linear-gradient(135deg,#5b5bd6,#7c3aed);
+  color:#fff;font-size:15px;font-weight:750;cursor:pointer;min-height:50px;font-family:inherit;
+  box-shadow:0 8px 20px rgba(91,91,214,.3);transition:.18s;
+}
+.fbtn:hover{transform:translateY(-1px);box-shadow:0 12px 26px rgba(91,91,214,.36)}
+.fbtn:disabled{opacity:.65;cursor:not-allowed;transform:none}
+.fbtn.ghost{background:#fff;color:#5b5bd6;border:1px solid #c7d2fe;box-shadow:none;margin-top:14px}
+.ferr{min-height:20px;font-size:12px;color:#e11d48;margin-top:10px;text-align:center}
 .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
-.fdone{padding:36px 24px 28px;text-align:center}
-.ficon{width:58px;height:58px;border-radius:50%;background:#dcfce7;color:#15803d;font-size:28px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 14px}
-.fdone h2{font-size:19px;margin-bottom:8px}
-.fdone p{font-size:13px;color:#64748b;line-height:1.8}
-.ffoot{padding:12px 22px 18px;font-size:11px;color:#94a3b8;text-align:center;line-height:1.7;border-top:1px solid #f1f5f9}
-.fdisabled{padding:40px 24px;text-align:center;color:#64748b;font-size:13px;line-height:1.8}
+.fdone{padding:44px 24px 32px;text-align:center}
+.ficon{width:64px;height:64px;border-radius:50%;background:linear-gradient(135deg,#d1fae5,#a7f3d0);color:#047857;font-size:30px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 18px;box-shadow:0 8px 20px rgba(16,185,129,.18)}
+.fdone h2{font-size:20px;font-weight:800;margin-bottom:10px;color:#111827}
+.fdone p{font-size:13px;color:#64748b;line-height:1.85}
+.ffoot{padding:14px 24px 20px;font-size:11px;color:#94a3b8;text-align:center;line-height:1.75;border-top:1px solid #f1f5f9;background:#fcfdff}
+.fdisabled{padding:44px 24px;text-align:center;color:#64748b;font-size:13px;line-height:1.85}
 @media(max-width:480px){
-  .fh{padding:16px 12px 32px;padding-bottom:calc(32px + env(safe-area-inset-bottom))}
-  .fhead{padding:20px 18px 17px}.fhead h1{font-size:19px}
-  #leadForm{padding:18px 18px 16px}
+  .fh{padding:18px 12px 34px;padding-bottom:calc(34px + env(safe-area-inset-bottom))}
+  .fcard{border-radius:17px}
+  .fhead{padding:24px 20px 21px}
+  .fhead h1{font-size:20px}
+  #leadForm{padding:20px 18px 18px}
+  .ff input,.ff select,.ff textarea{font-size:16px}
 }
