@@ -32,6 +32,18 @@
       o.textContent = name;
       sel.appendChild(o);
     });
+    // 地区选项：优先用后端接口，静态版则从离线数据层取相同的常量列表
+    var rsel = document.getElementById('fRegion');
+    if (rsel) {
+      var opts = ['广州','深圳','东莞','佛山','珠海','中山','惠州','上海','北京','杭州','成都','重庆','武汉','西安','南京','苏州','天津','郑州','长沙','青岛','济南','合肥','福州','厦门','昆明','贵阳','南宁','海口','沈阳','大连','哈尔滨','长春','石家庄','太原','南昌','兰州','乌鲁木齐','拉萨','西宁','银川','呼和浩特','无锡','宁波','温州','泉州','烟台','潍坊','徐州','常州','南通','嘉兴','绍兴','台州','金华','洛阳','襄阳','宜昌','岳阳','株洲','湘潭','全国'];
+      if (offline()) {
+        try { var snap = window.LR_SNAPSHOT; if (snap && snap.regions && snap.regions.options) opts = snap.regions.options; } catch (e) {}
+      }
+      opts.forEach(function (name) {
+        var o = document.createElement('option');
+        o.value = name; o.textContent = name; rsel.appendChild(o);
+      });
+    }
   }
   function offline() { return window.LR_OFFLINE && window.LR_SNAPSHOT ? window.LR_OFFLINE : null; }
 
@@ -70,7 +82,7 @@
     var btn = $('fBtn');
     btn.disabled = true;
     btn.textContent = '提交中…';
-    var payload = { name: name, phone: phone, industry: industry, demand: demand, pref: pref, website: web };
+    var payload = { name: name, phone: phone, industry: industry, region: ($('fRegion') ? $('fRegion').value : ''), demand: demand, pref: pref, website: web };
     function done() {
       $('leadForm').hidden = true;
       $('fDone').hidden = false;

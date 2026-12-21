@@ -11,8 +11,8 @@
   var STATUSES = ['待触达', '已触达', '已回复', '已成交', '已放弃'];
   var CHANNELS = ['站内私信', '留资表单', '导出线索'];
   var TPL_IDS = ['friendly', 'direct', 'expert'];
-  var EXP_COLS = ['platform', 'author', 'contact', 'content', 'industry', 'keywords', 'score', 'score_kw', 'score_intent', 'score_time', 'score_contact', 'confidence', 'channel', 'status', 'message', 'source_url', 'collected_at', 'published_at', 'touched_at'];
-  var EXP_HEAD = ['平台', '作者', '联系方式', '需求内容', '行业', '命中关键词', '意向分', '关键词分', '需求分', '时效分', '联系方式分', '置信度', '触达通道', '状态', '话术', '来源链接', '采集时间', '发布时间', '首次触达时间'];
+  var EXP_COLS = ['platform', 'author', 'contact', 'content', 'industry', 'region', 'keywords', 'score', 'score_kw', 'score_intent', 'score_time', 'score_contact', 'confidence', 'channel', 'status', 'message', 'source_url', 'collected_at', 'published_at', 'touched_at'];
+  var EXP_HEAD = ['平台', '作者', '联系方式', '需求内容', '行业', '地区', '命中关键词', '意向分', '关键词分', '需求分', '时效分', '联系方式分', '置信度', '触达通道', '状态', '话术', '来源链接', '采集时间', '发布时间', '首次触达时间'];
 
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function nowLocal() {
@@ -72,10 +72,11 @@
     var replied = leads.filter(function (l) { return ['已回复', '已成交'].indexOf(l.status) >= 0; }).length;
     var won = leads.filter(function (l) { return l.status === '已成交'; }).length;
     var discarded = leads.filter(function (l) { return l.status === '已放弃'; }).length;
-    var byPlatform = {}, byIndustry = {};
+    var byPlatform = {}, byIndustry = {}, byRegion = {};
     leads.forEach(function (l) {
       byPlatform[l.platform] = (byPlatform[l.platform] || 0) + 1;
       byIndustry[l.industry] = (byIndustry[l.industry] || 0) + 1;
+      if (l.region) byRegion[l.region] = (byRegion[l.region] || 0) + 1;
     });
     function toList(obj, key, limit) {
       return Object.keys(obj).map(function (k) { var o = {}; o[key] = k || '未分类'; o.c = obj[k]; return o; })
@@ -96,7 +97,7 @@
       .map(function (l) { return { id: l.id, platform: l.platform, author: l.author, content: l.content, industry: l.industry, score: l.score, status: l.status, channel: l.channel }; });
     return {
       ok: true, total: total, high: high, touched: touched, replied: replied, won: won, discarded: discarded,
-      byPlatform: toList(byPlatform, 'platform'), byIndustry: toList(byIndustry, 'industry', 8),
+      byPlatform: toList(byPlatform, 'platform'), byIndustry: toList(byIndustry, 'industry', 8), byRegion: toList(byRegion, 'region', 12),
       trend: trend, funnel: { scanned: scanned, matched: matched, added: total, touched: touched, replied: replied, won: won }, top: top,
     };
   }
@@ -116,6 +117,7 @@
     if (status && STATUSES.indexOf(status) < 0) throw err('无效状态');
     if (tab && !TAB[tab]) throw err('无效分组');
     if (channel && CHANNELS.indexOf(channel) < 0) throw err('无效通道');
+    var region = clean(q.get('region'), 30);
     var ms = q.get('minScore');
     ms = ms !== null && ms !== '' && isFinite(Number(ms)) ? Number(ms) : null;
     var days = Number(q.get('days'));
@@ -124,6 +126,7 @@
     leads = leads.filter(function (l) {
       if (platform && l.platform !== platform) return false;
       if (industry && l.industry !== industry) return false;
+      if (region && l.region !== region) return false;
       if (status && l.status !== status) return false;
       if (channel && l.channel !== channel) return false;
       if (tab && !TAB[tab](l)) return false;
@@ -460,7 +463,7 @@
     if (p === '/api/public/lead' && method === 'POST') {
       if (clean(b.website)) return { ok: true };
       st = readStore();
-      var name = clean(b.name, 20), phone = clean(b.phone, 20), demand = clean(b.demand, 500), industry = clean(b.industry, 20) || '其他', pref = clean(b.pref, 10);
+      var name = clean(b.name, 20), phone = clean(b.phone, 20), demand = clean(b.demand, 500), industry = clean(b.industry, 20) || '其他', pref = clean(b.pref, 10), region = clean(b.region, 30);
       if (!name || !phone || !demand) throw err('请填写姓名、手机号和需求描述');
       if (!/^1[3-9]\d{9}$/.test(phone)) throw err('请填写正确的 11 位手机号');
       var dup = st.leads.some(function (x) { return x.platform === '留资表单' && x.contact === phone.replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2'); });
@@ -468,7 +471,7 @@
       var id = st.seq.lead++;
       var lead = {
         id: id, platform: '留资表单', author: name.slice(0, 1) + '*', content: '【留资表单】' + industry + '｜' + demand + (pref ? '（偏好' + pref + '）' : ''),
-        industry: industry, keywords: '', contact: phone.replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2'),
+        industry: industry, region: region, keywords: '', contact: phone.replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2'),
         score: 72, score_kw: 0, score_intent: 25, score_time: 20, score_contact: 15, confidence: 0.9,
         source_url: formUrl(), published_at: null, collected_at: nowLocal(), touched_at: null, channel: '留资表单', status: '待触达', message: '', keywords_hit: '',
       };
@@ -479,18 +482,27 @@
       return { ok: true };
     }
 
+    if (p === '/api/regions' && method === 'GET') {
+      var rg = (SNAP.regions && SNAP.regions.options) || [];
+      return { ok: true, options: rg, regions: (SNAP.regions && SNAP.regions.regions) || {} };
+    }
     if (p === '/api/export/preview' && method === 'GET') {
       var rows2 = filterLeads(q, true);
-      var inds = [], plats = [];
-      readStore().leads.forEach(function (x) { if (inds.indexOf(x.industry) < 0) inds.push(x.industry); if (plats.indexOf(x.platform) < 0) plats.push(x.platform); });
-      inds.sort(); plats.sort();
-      return { ok: true, count: rows2.length, industries: inds, platforms: plats };
+      var inds = [], plats = [], regs = [];
+      readStore().leads.forEach(function (x) {
+        if (inds.indexOf(x.industry) < 0) inds.push(x.industry);
+        if (plats.indexOf(x.platform) < 0) plats.push(x.platform);
+        if (x.region && regs.indexOf(x.region) < 0) regs.push(x.region);
+      });
+      inds.sort(); plats.sort(); regs.sort();
+      return { ok: true, count: rows2.length, industries: inds, platforms: plats, regions: regs };
     }
 
     if (p === '/api/runs' && method === 'GET') return { ok: true, runs: readStore().runs.slice().sort(function (a, c) { return num(c.id) - num(a.id); }).slice(0, 50) };
 
     if (p === '/api/scan' && method === 'POST') {
-      return { ok: true, mode: 'demo', scanned: 0, matched: 0, added: 0, offline: true, details: ['当前是 GitHub Pages 静态版：数据来自快照，不支持在线采集。真实采集需在本机运行 node server.js 后再扫描'] };
+      var r = clean(b.region, 30);
+      return { ok: true, mode: 'demo', scanned: 0, matched: 0, added: 0, offline: true, region: r, details: ['当前是 GitHub Pages 静态版：数据来自快照，不支持在线采集。真实采集需在本机运行 node server.js 后再扫描' + (r && r !== '全国' ? '（已选地区：' + r + '）' : '')] };
     }
     if (p === '/api/reset-demo' && method === 'POST') {
       st = readStore();

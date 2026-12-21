@@ -295,6 +295,38 @@ const jsonOpt = (method, body) => ({ method, headers: { 'Content-Type': 'applica
   const runsCsv = await req('/api/runs/export');
   ok('运行日志导出', typeof runsCsv === 'string' && runsCsv.includes('platforms') && runsCsv.includes('scanned'));
 
+  console.log('\n[10.6] 地区（省/市）识别、扫描与筛选');
+  const rg = require('./src/regions');
+  ok('地区词库识别城市名', rg.classifyRegion('广州白云区厂房装修') === '广州' && rg.classifyRegion('深圳宝安找货车') === '深圳');
+  ok('无地名时返回空地区', rg.classifyRegion('纯文字没有地方') === '');
+  ok('地区词拼接并去重', rg.withRegion('厂房装修', '广州') === '广州 厂房装修' && rg.withRegion('广州 厂房装修', '广州') === '广州 厂房装修');
+  const regs = await req('/api/regions');
+  ok('地区选项接口返回', regs.ok === true && Array.isArray(regs.options) && regs.options.includes('广州') && regs.options.includes('深圳'), (regs.options || []).length + ' 个选项');
+  const scanGz = await req('/api/scan', jsonOpt('POST', { platforms: ['抖音', '小红书'], keyword: '厂房装修', region: '广州', maxItems: 20 }));
+  ok('带地区扫描成功', scanGz.ok === true && scanGz.region === '广州' && scanGz.matched >= 1, '匹配 ' + (scanGz.matched || 0) + ' 条，新增 ' + (scanGz.added || 0) + ' 条');
+  const runLog = await req('/api/runs');
+  ok('扫描日志记录地区', (runLog.runs && runLog.runs[0] && String(runLog.runs[0].note || '').includes('地区：广州')) === true);
+  const gzLeads = await req('/api/leads?region=' + encodeURIComponent('广州'));
+  ok('扫描线索带地区标签', gzLeads.leads.length >= 1 && gzLeads.leads.every(l => l.region === '广州'), gzLeads.total + ' 条');
+  const szLeads = await req('/api/leads?region=' + encodeURIComponent('深圳'));
+  ok('地区筛选互不串数据', szLeads.leads.every(l => l.region === '深圳'));
+  const prevGz = await req('/api/export/preview?region=' + encodeURIComponent('广州'));
+  ok('导出预览支持地区筛选', prevGz.ok === true && prevGz.count === gzLeads.total && (prevGz.regions || []).includes('广州'), 'count=' + prevGz.count);
+  const gzCsv = await req('/api/export?format=csv&region=' + encodeURIComponent('广州'));
+  const gzLines = String(gzCsv).replace(/^\uFEFF/, '').trim().split(/\r?\n/);
+  ok('导出的 CSV 含地区列且按地区过滤', gzLines[0].includes('地区') && gzLines.length === gzLeads.total + 1, (gzLines.length - 1) + ' 行数据');
+  const stRegion = await req('/api/stats');
+  ok('统计含地区分布', Array.isArray(stRegion.byRegion) && stRegion.byRegion.some(x => x.region === '广州' && x.c >= 1));
+  const putRegion = await req('/api/settings', jsonOpt('PUT', { autoScan: { enabled: false, times: ['09:00'], maxItems: 30, platforms: ['抖音', '小红书'], keyword: '', region: '深圳' } }));
+  ok('自动任务可保存地区', putRegion.ok === true && putRegion.autoScan.region === '深圳');
+  const restoreRegion = await req('/api/settings', jsonOpt('PUT', { autoScan: { enabled: false, times: ['09:00'], maxItems: 30, platforms: ['抖音', '小红书'], keyword: '', region: '' } }));
+  ok('自动任务地区可清空', restoreRegion.ok === true && restoreRegion.autoScan.region === '');
+  ok('留资表单自动识别地区', !!formLead && formLead.region === '广州', formLead && formLead.region);
+  const formRg = await fetch(BASE + '/api/public/lead', jsonOpt('POST', { name: '地区客户', phone: '13912340001', industry: '物流运输', demand: '在佛山找仓储配送合作', region: '佛山', pref: '电话' })).then(r => r.json());
+  const rgLead = (await req('/api/leads?region=' + encodeURIComponent('佛山'))).leads.find(l => l.content.includes('佛山找仓储'));
+  ok('留资提交带地区字段入库', formRg.ok === true && !!rgLead && rgLead.region === '佛山');
+  if (rgLead) await req('/api/leads/' + rgLead.id, { method: 'DELETE' });
+
   console.log('\n[11] 退出登录');
   const lo = await req('/api/auth/logout', jsonOpt('POST', {}));
   ok('退出登录', lo.ok === true);

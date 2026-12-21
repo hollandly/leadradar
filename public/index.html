@@ -7,7 +7,7 @@
 <meta name="format-detection" content="telephone=no">
 <meta name="lr-api" content="">
 <title>线索雷达 LeadRadar</title>
-<link rel="stylesheet" href="./static/app.css?v=20261221e">
+<link rel="stylesheet" href="./static/app.css?v=20261221f">
 </head>
 <body>
 
@@ -82,7 +82,7 @@
     </div>
     <div class="grid g21">
      <div class="card pad"><div class="ct">最新高意向线索 <span class="sb" data-act="goLeads" style="color:var(--indigo);cursor:pointer">查看全部 →</span></div><div id="topBody"></div></div>
-     <div class="card pad"><div class="ct">平台与行业分布 <span class="sb">按线索数</span></div><div id="byPlat"></div><div class="divider"></div><div id="byInd"></div></div>
+     <div class="card pad"><div class="ct">平台 · 行业 · 地区分布 <span class="sb">按线索数</span></div><div id="byPlat"></div><div class="divider"></div><div id="byInd"></div><div class="divider"></div><div id="byRegion"></div></div>
     </div>
    </section>
 
@@ -99,6 +99,7 @@
      <input id="fq" placeholder="搜索内容、关键词、作者…" data-filter="leads" maxlength="50">
      <select id="fp" data-filter="leads"><option value="">全部平台</option></select>
      <select id="fi" data-filter="leads"><option value="">全部行业</option></select>
+     <select id="fr" data-filter="leads"><option value="">全部地区</option></select>
      <select id="fs" data-filter="leads"><option value="">全部意向</option><option value="80">≥80 高意向</option><option value="60">≥60 中意向</option></select>
      <span id="leadCnt" class="cnt"></span>
     </div>
@@ -120,7 +121,8 @@
      <div class="card pad">
       <div class="ct">立即扫描</div>
       <div class="fld"><label>目标平台（可多选）</label><div id="platChecks" class="checks"></div></div>
-      <div class="fld"><label>搜索关键词（留空则使用已启用词库）</label><input id="scanKw" placeholder="如：厂房装修 货车租赁" maxlength="100" value="广州 厂房装修 找货 货车租赁"></div>
+      <div class="fld"><label>目标地区（搜索词自动加上地区，收窄范围）</label><select id="scanRegion"><option value="">不限地区</option></select><div class="hint">选择城市后，搜索会限定在该地区，例如「广州 + 厂房装修」；内容里识别不到地区时以所选地区为准</div></div>
+      <div class="fld"><label>搜索关键词（留空则使用已启用词库）</label><input id="scanKw" placeholder="如：厂房装修 货车租赁" maxlength="100" value="厂房装修 找货 货车租赁"></div>
       <div class="fld"><label>每平台采集条数（1-100）</label><input id="scanMax" type="number" min="1" max="100" value="30"></div>
       <div class="fld"><label>平台登录状态（本机扫码一次长期有效）</label><div id="loginState" class="checks"></div></div>
       <div class="note w" id="scanHint">检测中…</div>
@@ -224,6 +226,7 @@
       <div class="fld"><label>单平台单次采集上限（1-100 条）</label><input id="autoMax" type="number" min="1" max="100" value="30"></div>
       <div class="fld"><label>扫描平台</label><div id="autoPlats" class="checks"></div></div>
       <div class="fld"><label>搜索关键词（留空则使用已启用词库）</label><input id="autoKw" placeholder="留空 = 使用已启用词库" maxlength="100"></div>
+      <div class="fld"><label>目标地区（自动任务同样收窄到该地区）</label><select id="autoRegion"><option value="">不限地区</option></select></div>
       <div class="autoState" id="autoState"></div>
       <button class="btn pri" data-act="saveRules" type="button" style="margin-top:12px">保存规则</button>
      </div>
@@ -268,6 +271,7 @@
      <div class="card pad"><div class="ct">导出条件</div>
       <div class="fld"><label>行业</label><select id="expIndustry"><option value="">全部行业</option></select></div>
       <div class="fld"><label>平台</label><select id="expPlatform"><option value="">全部平台</option></select></div>
+      <div class="fld"><label>地区</label><select id="expRegion"><option value="">全部地区</option></select></div>
       <div class="fld"><label>意向分区间</label><select id="expScore"><option value="">全部</option><option value="80">≥80 高意向</option><option value="60">≥60 中意向</option></select></div>
       <div class="fld"><label>跟进状态</label><select id="expStatus"><option value="">全部状态</option><option>待触达</option><option>已触达</option><option>已回复</option><option>已成交</option><option>已放弃</option></select></div>
       <div class="fld"><label>时间范围</label><select id="expDays"><option value="">全部时间</option><option value="1">最近 24 小时</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option></select></div>
@@ -336,8 +340,8 @@
 </div></div>
 <div class="toast" id="toast"></div>
 
-<script src="./static/snapshot.js?v=20261221e"></script>
-<script src="./static/offline.js?v=20261221e"></script>
-<script src="./static/app.js?v=20261221e"></script>
+<script src="./static/snapshot.js?v=20261221f"></script>
+<script src="./static/offline.js?v=20261221f"></script>
+<script src="./static/app.js?v=20261221f"></script>
 </body>
 </html>

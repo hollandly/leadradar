@@ -26,14 +26,14 @@ async function req(p, opt = {}) {
   });
   const H = { Authorization: 'Bearer ' + auth.token };
   const get = p => req(p, { headers: H });
-  const [status, stats, leads, runs, industries, keywords, platforms, scoring, settings, form] = await Promise.all([
+  const [status, stats, leads, runs, industries, keywords, platforms, scoring, settings, form, regions] = await Promise.all([
     get('/api/status'), get('/api/stats'), get('/api/leads'), get('/api/runs'), get('/api/industries'),
-    get('/api/keywords'), get('/api/platforms'), get('/api/scoring'), get('/api/settings'), get('/api/form'),
+    get('/api/keywords'), get('/api/platforms'), get('/api/scoring'), get('/api/settings'), get('/api/form'), get('/api/regions'),
   ]);
   const snap = {
     build: String(Date.now()),
     generated_at: new Date().toLocaleString('zh-CN', { hour12: false }),
-    status, stats, leads, runs, industries, keywords, platforms, scoring, settings, form,
+    status, stats, leads, runs, industries, keywords, platforms, scoring, settings, form, regions,
   };
   const js = '/* 自动生成：node build-snapshot.js（数据来自本机 LeadRadar 后端） */\nwindow.LR_SNAPSHOT = ' + JSON.stringify(snap) + ';\n';
   for (const out of [path.join(ROOT, 'public', 'snapshot.js'), path.join(ROOT, 'docs', 'static', 'snapshot.js')]) {

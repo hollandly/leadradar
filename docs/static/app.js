@@ -24,7 +24,7 @@ function setToken(t) {
 }
 function authHeaders() { return TOKEN ? { Authorization: 'Bearer ' + TOKEN } : {}; }
 
-let META = {}, KW = [], INDU = [], PACKS = [], LEAD_CACHE = [], ALL_LEADS = [];
+let META = {}, KW = [], INDU = [], PACKS = [], REGIONS = [], LEAD_CACHE = [], ALL_LEADS = [];
 let WEIGHTS = { kw: 35, intent: 30, time: 20, contact: 15 };
 let RULES = { excludeAds: true };
 let FORM = { title: '', subtitle: '', industries: [], enabled: true };
@@ -231,8 +231,9 @@ async function loadStatus() {
   else $('scanHint').textContent = '已检测到登录态（' + live.join('、') + '），这些平台走真实采集；未登录平台用演示数据。';
   const a = s.autoScan || {};
   const times = (a.times && a.times.length ? a.times : [a.time || '09:00']).join('、');
+  const regionText = a.region && a.region !== '全国' ? ' · 地区 <b>' + esc(a.region) + '</b>' : '';
   $('autoSummary').innerHTML = a.enabled
-    ? '已开启：每天 <b>' + esc(times) + '</b> 扫描「' + esc((a.platforms || []).join('、')) + '」，每平台 <b>' + num(a.maxItems) + '</b> 条' + (s.lastAutoScanDate ? ' · 最近自动执行 ' + esc(s.lastAutoScanDate) : '')
+    ? '已开启：每天 <b>' + esc(times) + '</b> 扫描「' + esc((a.platforms || []).join('、')) + '」，每平台 <b>' + num(a.maxItems) + '</b> 条' + regionText + (s.lastAutoScanDate ? ' · 最近自动执行 ' + esc(s.lastAutoScanDate) : '')
     : '未开启自动任务：开启后到点自动扫描并入库，无需手动点扫描。';
 }
 
@@ -240,10 +241,17 @@ async function fillSelects() {
   if (!INDU.length) {
     try { const d = await api('/api/industries'); INDU = d.industries || []; PACKS = d.packs || []; } catch { /* ignore */ }
   }
+  if (!REGIONS.length) {
+    try { const d = await api('/api/regions'); REGIONS = d.options || []; } catch { /* ignore */ }
+  }
   const ps = (META.platforms || []).slice();
   if (!ps.includes('留资表单')) ps.push('留资表单');
   $('fp').innerHTML = '<option value="">全部平台</option>' + ps.map(p => '<option>' + esc(p) + '</option>').join('');
   $('fi').innerHTML = '<option value="">全部行业</option>' + INDU.map(x => '<option>' + esc(x.name) + '</option>').join('');
+  const ropts = '<option value="">不限地区</option>' + REGIONS.map(r => '<option>' + esc(r) + '</option>').join('');
+  if ($('scanRegion')) $('scanRegion').innerHTML = ropts;
+  if ($('autoRegion')) $('autoRegion').innerHTML = ropts;
+  if ($('fr')) $('fr').innerHTML = '<option value="">全部地区</option>' + REGIONS.map(r => '<option>' + esc(r) + '</option>').join('');
   renderChecks($('platChecks'), ['抖音', '小红书']);
 }
 function renderChecks(el, selected) {
@@ -330,6 +338,9 @@ async function loadStats() {
 
   $('byPlat').innerHTML = bars(s.byPlatform || [], 'platform', '#6366f1,#8b5cf6');
   $('byInd').innerHTML = bars(s.byIndustry || [], 'industry', '#0891b2,#4f46e5');
+  if ($('byRegion')) $('byRegion').innerHTML = (s.byRegion || []).length
+    ? '<div class="ct" style="font-size:12px;margin-bottom:8px">地区分布</div>' + bars(s.byRegion, 'region', '#d97706,#f59e0b')
+    : '<div class="hint">暂无地区数据：扫描时选择地区后会自动识别并统计</div>';
 }
 
 /* ===== 线索池 ===== */
@@ -338,6 +349,7 @@ async function loadLeads() {
   if ($('fq') && $('fq').value.trim()) q.set('q', $('fq').value.trim());
   if ($('fp') && $('fp').value) q.set('platform', $('fp').value);
   if ($('fi') && $('fi').value) q.set('industry', $('fi').value);
+  if ($('fr') && $('fr').value) q.set('region', $('fr').value);
   if ($('fs') && $('fs').value) q.set('minScore', $('fs').value);
   const d = await api('/api/leads?' + q.toString());
   LEAD_CACHE = d.leads || [];
@@ -368,6 +380,7 @@ async function loadLeads() {
         '<span class="tm">' + esc(l.collected_at) + '</span></div>' +
       '<div class="ltext">' + hl(l.content, l.keywords) + '</div>' +
       '<div class="lmeta"><span class="tag i">' + esc(l.industry) + '</span>' +
+        (l.region ? '<span class="tag g">📍 ' + esc(l.region) + '</span>' : '') +
         (l.keywords ? '<span class="tag">' + esc(l.keywords) + '</span>' : '') +
         (l.contact ? '<span class="tag">' + esc(l.contact) + '</span>' : '') +
         '<span class="stat ' + st + '">' + esc(l.status) + '</span>' +
@@ -387,6 +400,7 @@ function detailHtml(l) {
     '<div class="ltext" style="margin:10px 0">' + esc(l.content) + '</div>' +
     '<div class="lmeta" style="margin-bottom:14px">' +
       '<span class="tag i">' + esc(l.industry) + '</span>' +
+      (l.region ? '<span class="tag g">📍 ' + esc(l.region) + '</span>' : '') +
       (l.keywords ? '<span class="tag">命中：' + esc(l.keywords) + '</span>' : '') +
       (l.contact ? '<span class="tag">' + esc(l.contact) + '</span>' : '') +
       '<span class="stat ' + statusCls(l.status) + '">' + esc(l.status) + '</span>' +
@@ -760,6 +774,11 @@ async function loadRule() {
   $('autoTimes').value = (a.times && a.times.length ? a.times : [a.time || '09:00']).join(', ');
   $('autoMax').value = a.maxItems || 30;
   $('autoKw').value = a.keyword || '';
+  if ($('autoRegion')) {
+    if (!REGIONS.length) { try { REGIONS = (await api('/api/regions')).options || []; } catch { /* ignore */ } }
+    $('autoRegion').innerHTML = '<option value="">不限地区</option>' + REGIONS.map(r => '<option>' + esc(r) + '</option>').join('');
+    $('autoRegion').value = a.region || '';
+  }
   renderChecks($('autoPlats'), a.platforms || []);
   $('ruleExcludeAds').checked = RULES.excludeAds !== false;
   const times = (a.times || []).join('、');
@@ -779,7 +798,7 @@ async function saveRules() {
     await api('/api/settings', {
       method: 'PUT',
       body: JSON.stringify({
-        autoScan: { enabled: $('autoEnabled').checked, times, maxItems: Math.round(maxItems), platforms, keyword: $('autoKw').value.trim() },
+        autoScan: { enabled: $('autoEnabled').checked, times, maxItems: Math.round(maxItems), platforms, keyword: $('autoKw').value.trim(), region: $('autoRegion') ? $('autoRegion').value : '' },
         rules: { excludeAds: $('ruleExcludeAds').checked },
       }),
     });
@@ -858,6 +877,7 @@ function expQuery() {
   const q = new URLSearchParams();
   if ($('expIndustry').value) q.set('industry', $('expIndustry').value);
   if ($('expPlatform').value) q.set('platform', $('expPlatform').value);
+  if ($('expRegion') && $('expRegion').value) q.set('region', $('expRegion').value);
   if ($('expScore').value) q.set('minScore', $('expScore').value);
   if ($('expStatus').value) q.set('status', $('expStatus').value);
   if ($('expDays').value) q.set('days', $('expDays').value);
@@ -867,11 +887,13 @@ async function loadExp() {
   const q = expQuery();
   const d = await api('/api/export/preview' + (q ? '?' + q : ''));
   $('expCount').textContent = d.count;
-  const keepI = $('expIndustry').value, keepP = $('expPlatform').value;
+  const keepI = $('expIndustry').value, keepP = $('expPlatform').value, keepR = $('expRegion') ? $('expRegion').value : '';
   $('expIndustry').innerHTML = '<option value="">全部行业</option>' + (d.industries || []).map(x => '<option>' + esc(x) + '</option>').join('');
   $('expPlatform').innerHTML = '<option value="">全部平台</option>' + (d.platforms || []).map(x => '<option>' + esc(x) + '</option>').join('');
+  if ($('expRegion')) $('expRegion').innerHTML = '<option value="">全部地区</option>' + (d.regions || []).map(x => '<option>' + esc(x) + '</option>').join('');
   $('expIndustry').value = keepI;
   $('expPlatform').value = keepP;
+  if ($('expRegion')) $('expRegion').value = keepR;
 }
 
 /* ===== 运行日志 ===== */
@@ -902,7 +924,7 @@ async function doScan() {
   try {
     const d = await api('/api/scan', {
       method: 'POST',
-      body: JSON.stringify({ platforms, keyword: $('scanKw').value.trim(), maxItems: Number($('scanMax').value) || 30 }),
+      body: JSON.stringify({ platforms, keyword: $('scanKw').value.trim(), region: $('scanRegion') ? $('scanRegion').value : '', maxItems: Number($('scanMax').value) || 30 }),
     });
     const modeLabel = d.mode === 'real' ? '真实采集' : d.mode === 'mixed' ? '部分真实采集' : '演示数据（未扫码登录或平台无搜索能力）';
     const modeColor = d.mode === 'demo' ? 'var(--amber)' : 'var(--green)';
@@ -975,7 +997,7 @@ document.addEventListener('change', ev => {
   const t = ev.target;
   if (t.matches('.chk input[type=checkbox]')) t.closest('.chk').classList.toggle('on', t.checked);
   if (t.matches('[data-filter="leads"]')) loadLeads().catch(e => { if (e.status !== 401) toast(e.message); });
-  if (t.matches('#expIndustry,#expPlatform,#expScore,#expStatus,#expDays')) loadExp().catch(e => { if (e.status !== 401) toast(e.message); });
+  if (t.matches('#expIndustry,#expPlatform,#expRegion,#expScore,#expStatus,#expDays')) loadExp().catch(e => { if (e.status !== 401) toast(e.message); });
 });
 
 let fqTimer = null;

@@ -69,6 +69,17 @@ function ensureColumn(table, col, def) {
   if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
 }
 ensureColumn('leads', 'touched_at', 'TEXT');
+ensureColumn('leads', 'region', 'TEXT');
+// 存量线索回填地区：按正文识别（地区识别是纯规则，无副作用）
+try {
+  const { classifyRegion } = require('./regions');
+  const rows = db.prepare("SELECT id,content FROM leads WHERE region IS NULL OR region=''").all();
+  const upd = db.prepare('UPDATE leads SET region=? WHERE id=?');
+  for (const r of rows) {
+    const reg = classifyRegion(r.content);
+    if (reg) upd.run(reg, r.id);
+  }
+} catch { /* 识别失败不影响启动 */ }
 
 // 默认词库（物流为主 + 通用行业）
 const seedKeywords = [

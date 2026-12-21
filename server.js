@@ -7,6 +7,7 @@ const { db, maskContact, maskName, extractContact, dedupKey, getSetting, setSett
 const { scoreLead, normalizeWeights, DEFAULT_WEIGHTS } = require('./src/scorer');
 const { INDUSTRY_PRESETS, INDUSTRY_PACKS } = require('./src/industries');
 const { buildXlsx } = require('./src/xlsx');
+const { REGIONS, REGION_OPTIONS, withRegion, classifyRegion } = require('./src/regions');
 const collector = require('./src/collector');
 
 const PORT = Number(process.env.PORT) || 3210;
@@ -284,10 +285,11 @@ function ingest(item, kwString, rows, scoring) {
   const hitsKw = (sc.hits || []).join(',');
   const contact = maskContact(item.contact || '') || extractContact(rawContent);
   const industry = item.industry || classifyIndustry(rawContent, rows);
+  const region = classifyRegion(rawContent) || (item.region ? String(item.region).trim() : '') || '';
   db.prepare(`INSERT INTO leads
-    (platform,author,content,industry,keywords,contact,score,score_kw,score_intent,score_time,score_contact,confidence,source_url,published_at,dedup_key,channel)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(item.platform, maskContact(item.author || ''), maskContact(rawContent), industry, hitsKw,
+    (platform,author,content,industry,region,keywords,contact,score,score_kw,score_intent,score_time,score_contact,confidence,source_url,published_at,dedup_key,channel)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(item.platform, maskContact(item.author || ''), maskContact(rawContent), industry, region, hitsKw,
       contact, sc.score, sc.kw, sc.intent, sc.time, sc.contact,
       sc.confidence, item.source_url || '', item.published_at || null, key, item.channel || '导出线索');
   return { added: true, score: sc.score };
@@ -341,7 +343,10 @@ async function runScan(opts) {
   const platforms = (Array.isArray(opts.platforms) ? opts.platforms : []).filter(p => ALLOWED_PLATFORMS.includes(p));
   if (!platforms.length) throw new HttpError(400, '请选择至少一个有效平台');
   const rows = keywordRows();
-  const searchKw = cleanText(opts.keyword, 100) || defaultSearchKw(rows);
+  const baseKw = cleanText(opts.keyword, 100) || defaultSearchKw(rows);
+  // 地区选择：拼到搜索词前面收窄范围；「全国」/留空表示不限
+  const region = cleanText(opts.region, 30);
+  const searchKw = withRegion(baseKw, region);
   if (!searchKw) throw new HttpError(400, '请填写关键词或启用至少一个词库');
   const maxItems = Math.min(100, Math.max(1, Number(opts.maxItems) || 30));
   const kwString = allKwString(rows);
@@ -349,7 +354,7 @@ async function runScan(opts) {
   const source = opts.source || 'manual';
 
   const runIns = db.prepare('INSERT INTO runs(platforms,note) VALUES(?,?)')
-    .run(platforms.join(','), (source === 'auto' ? '[自动任务] ' : '') + '关键词：' + searchKw);
+    .run(platforms.join(','), (source === 'auto' ? '[自动任务] ' : '') + '关键词：' + searchKw + (region && region !== '全国' ? ' [地区：' + region + ']' : ''));
   const runId = runIns.lastInsertRowid;
 
   let scanned = 0, matched = 0, added = 0, realCount = 0, demoCount = 0;
@@ -376,21 +381,23 @@ async function runScan(opts) {
     scanned += items.length;
     for (const it of items) {
       matched++;
-      const r = ingest(it, kwString, rows, scoring);
+      // 扫描时指定地区则打上地区标签（内容里识别不到时作为兜底）
+      const r = ingest(Object.assign({}, it, { region: region || it.region }), kwString, rows, scoring);
       if (r.added) added++;
     }
   }
   const mode = realCount && demoCount ? 'mixed' : realCount ? 'real' : 'demo';
   const note = (mode === 'demo' ? '[演示数据] ' : mode === 'mixed' ? '[混合模式] ' : '')
     + (source === 'auto' ? '[自动任务] ' : '') + '关键词：' + searchKw
+    + (region && region !== '全国' ? ' [地区：' + region + ']' : '')
     + (details.length ? ' | ' + details.join('; ') : '');
   db.prepare('UPDATE runs SET scanned=?,matched=?,added=?,status=?,note=? WHERE id=?')
     .run(scanned, matched, added, 'done', note, runId);
-  return { ok: true, mode, scanned, matched, added, runId, details };
+  return { ok: true, mode, scanned, matched, added, runId, details, region };
 }
 
 // ============ 自动任务（每日多时段定时扫描） ============
-const DEFAULT_AUTO = { enabled: false, time: '09:00', times: ['09:00'], maxItems: 30, platforms: ['抖音', '小红书'], keyword: '' };
+const DEFAULT_AUTO = { enabled: false, time: '09:00', times: ['09:00'], maxItems: 30, platforms: ['抖音', '小红书'], keyword: '', region: '' };
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 function cleanTimes(v) {
   const list = Array.isArray(v) ? v : (v ? [v] : []);
@@ -414,6 +421,7 @@ function readAutoScan() {
     maxItems: Number.isFinite(mi) ? Math.min(100, Math.max(1, Math.round(mi))) : DEFAULT_AUTO.maxItems,
     platforms: (Array.isArray(v.platforms) ? v.platforms : DEFAULT_AUTO.platforms).filter(p => ALLOWED_PLATFORMS.includes(p)),
     keyword: cleanText(v.keyword, 100),
+    region: cleanText(v.region, 30),
   };
 }
 const pad2 = n => String(n).padStart(2, '0');
@@ -443,7 +451,7 @@ async function checkAutoScan() {
     setSetting('autoScanLastDate', today);
     scanBusy = true;
     try {
-      const r = await runScan({ platforms: cfg.platforms, keyword: cfg.keyword, maxItems: cfg.maxItems, source: 'auto' });
+      const r = await runScan({ platforms: cfg.platforms, keyword: cfg.keyword, region: cfg.region, maxItems: cfg.maxItems, source: 'auto' });
       console.log(`[自动任务 ${t}] 完成：扫描 ${r.scanned} 入库 ${r.added}`);
     } catch (e) {
       console.error(`[自动任务 ${t}] 失败：`, e.message);
@@ -524,6 +532,7 @@ async function handle(req, res) {
     const name = cleanText(b.name, 30);
     const phone = cleanText(b.phone, 20).replace(/[\s-]/g, '');
     const industry = cleanText(b.industry, 20) || '其他';
+    const region = cleanText(b.region, 30);
     const demand = cleanText(b.demand, 500);
     const pref = cleanText(b.pref, 20) || '电话';
     if (name.length < 1) { json(res, 400, { ok: false, error: '请填写姓名' }); return; }
@@ -535,6 +544,7 @@ async function handle(req, res) {
     const rows = keywordRows();
     const kwString = allKwString(rows);
     const content = `【留资表单】${industry}｜${demand}（期望联系：${pref}）`;
+    const regionFinal = classifyRegion(demand + ' ' + region) || region;
     const sc = scoreLead({ content: demand, contact: 'form' }, kwString, readScoring());
     // 留资表单自带联系方式，联系方式维度按权重给满；若被广告规则误杀则退回基础分，不丢真实留资
     const contactScore = sc.rejected ? Math.round(readWeights().contact) : sc.contact;
@@ -543,9 +553,9 @@ async function handle(req, res) {
     const industryFinal = rows.some(r => r.industry === industry) ? industry : (sc.rejected ? '其他' : classifyIndustry(content, rows));
     const pubAt = nowLocal();
     db.prepare(`INSERT INTO leads
-      (platform,author,content,industry,keywords,contact,score,score_kw,score_intent,score_time,score_contact,confidence,source_url,dedup_key,channel,status,message,published_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .run('留资表单', maskName(name), content, industryFinal, (sc.hits || []).join(','), maskContact(phone),
+      (platform,author,content,industry,region,keywords,contact,score,score_kw,score_intent,score_time,score_contact,confidence,source_url,dedup_key,channel,status,message,published_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run('留资表单', maskName(name), content, industryFinal, regionFinal, (sc.hits || []).join(','), maskContact(phone),
         score, base.kw, base.intent, base.time, contactScore, 0.96, '/f', key, '留资表单', '待触达', '', pubAt);
     json(res, 200, { ok: true });
     return;
@@ -593,7 +603,7 @@ async function handle(req, res) {
       try { b = await body(req); } catch (e) { json(res, e.status || 400, { ok: false, error: e.message }); return; }
       scanBusy = true;
       try {
-        const r = await runScan({ platforms: b.platforms, keyword: b.keyword, maxItems: b.maxItems, source: 'manual' });
+        const r = await runScan({ platforms: b.platforms, keyword: b.keyword, region: b.region, maxItems: b.maxItems, source: 'manual' });
         json(res, 200, r);
       } catch (e) {
         json(res, e.status || 500, { ok: false, error: e.status ? e.message : '扫描失败，请稍后重试' });
@@ -609,10 +619,12 @@ async function handle(req, res) {
       const args = [];
       const platform = cleanText(q.get('platform'), 20);
       const industry = cleanText(q.get('industry'), 30);
+      const region = cleanText(q.get('region'), 30);
       const status = q.get('status');
       const tab = q.get('tab');
       if (platform) { sql += ' AND platform=?'; args.push(platform); }
       if (industry) { sql += ' AND industry=?'; args.push(industry); }
+      if (region) { sql += ' AND region=?'; args.push(region); }
       if (status) {
         if (!STATUSES.includes(status)) { json(res, 400, { ok: false, error: '无效状态' }); return; }
         sql += ' AND status=?'; args.push(status);
@@ -832,6 +844,12 @@ async function handle(req, res) {
       return;
     }
 
+    // ---------- 地区选项 ----------
+    if (p === '/api/regions' && req.method === 'GET') {
+      json(res, 200, { ok: true, options: REGION_OPTIONS, regions: REGIONS });
+      return;
+    }
+
     // ---------- 平台接入 ----------
     if (p === '/api/platforms' && req.method === 'GET') {
       json(res, 200, {
@@ -948,6 +966,7 @@ async function handle(req, res) {
           maxItems,
           platforms: platforms.length ? platforms : DEFAULT_AUTO.platforms,
           keyword: cleanText(a.keyword, 100),
+          region: cleanText(a.region, 30),
         };
         setSetting('autoScan', cfgOut);
       }
@@ -998,6 +1017,7 @@ async function handle(req, res) {
       const discarded = db.prepare("SELECT COUNT(*) c FROM leads WHERE status='已放弃'").get().c;
       const byPlatform = db.prepare('SELECT platform, COUNT(*) c FROM leads GROUP BY platform ORDER BY c DESC').all();
       const byIndustry = db.prepare('SELECT industry, COUNT(*) c FROM leads GROUP BY industry ORDER BY c DESC LIMIT 8').all();
+      const byRegion = db.prepare("SELECT region, COUNT(*) c FROM leads WHERE region<>'' GROUP BY region ORDER BY c DESC LIMIT 12").all();
       // 近 7 天趋势：发现 = 当日采集入库，触达 = 当日首次推进
       const trend = [];
       const now = new Date();
@@ -1011,7 +1031,7 @@ async function handle(req, res) {
       const agg = db.prepare('SELECT COALESCE(SUM(scanned),0) s, COALESCE(SUM(matched),0) m, COALESCE(SUM(added),0) a, COUNT(*) r FROM runs').get();
       const funnel = { scanned: agg.s, matched: agg.m, added: total, touched, replied, won };
       const top = db.prepare('SELECT id,platform,author,content,industry,score,status,channel FROM leads ORDER BY score DESC, collected_at DESC LIMIT 5').all();
-      json(res, 200, { ok: true, total, high, touched, replied, won, discarded, byPlatform, byIndustry, trend, funnel, top });
+      json(res, 200, { ok: true, total, high, touched, replied, won, discarded, byPlatform, byIndustry, byRegion, trend, funnel, top });
       return;
     }
 
@@ -1039,10 +1059,12 @@ async function handle(req, res) {
       const args = [];
       const industry = cleanText(q.get('industry'), 30);
       const platform = cleanText(q.get('platform'), 20);
+      const region = cleanText(q.get('region'), 30);
       const status = q.get('status');
       const channel = q.get('channel');
       if (industry) { sql += ' AND industry=?'; args.push(industry); }
       if (platform) { sql += ' AND platform=?'; args.push(platform); }
+      if (region) { sql += ' AND region=?'; args.push(region); }
       if (status) {
         if (!STATUSES.includes(status)) return { error: '无效状态' };
         sql += ' AND status=?'; args.push(status);
@@ -1069,7 +1091,8 @@ async function handle(req, res) {
       if (r.error) { json(res, 400, { ok: false, error: r.error }); return; }
       const inds = db.prepare('SELECT DISTINCT industry FROM leads ORDER BY industry').all().map(x => x.industry);
       const plats = db.prepare('SELECT DISTINCT platform FROM leads ORDER BY platform').all().map(x => x.platform);
-      json(res, 200, { ok: true, count: r.rows.length, industries: inds, platforms: plats });
+      const regs = db.prepare("SELECT DISTINCT region FROM leads WHERE region<>'' ORDER BY region").all().map(x => x.region);
+      json(res, 200, { ok: true, count: r.rows.length, industries: inds, platforms: plats, regions: regs });
       return;
     }
     if (p === '/api/export' && req.method === 'GET') {
@@ -1089,9 +1112,9 @@ async function handle(req, res) {
         res.end(body);
         return;
       }
-      const cols = ['platform', 'author', 'contact', 'content', 'industry', 'keywords', 'score', 'score_kw', 'score_intent', 'score_time', 'score_contact', 'confidence', 'channel', 'status', 'message', 'source_url', 'collected_at', 'published_at', 'touched_at'];
+      const cols = ['platform', 'author', 'contact', 'content', 'industry', 'region', 'keywords', 'score', 'score_kw', 'score_intent', 'score_time', 'score_contact', 'confidence', 'channel', 'status', 'message', 'source_url', 'collected_at', 'published_at', 'touched_at'];
       if (format === 'xlsx') {
-        const headers = ['平台', '作者', '联系方式', '需求内容', '行业', '命中关键词', '意向分', '关键词分', '需求分', '时效分', '联系方式分', '置信度', '触达通道', '状态', '话术', '来源链接', '采集时间', '发布时间', '首次触达时间'];
+        const headers = ['平台', '作者', '联系方式', '需求内容', '行业', '地区', '命中关键词', '意向分', '关键词分', '需求分', '时效分', '联系方式分', '置信度', '触达通道', '状态', '话术', '来源链接', '采集时间', '发布时间', '首次触达时间'];
         const data = rows.map(row => cols.map(c => {
           const v = row[c];
           if (['score', 'score_kw', 'score_intent', 'score_time', 'score_contact', 'confidence'].includes(c)) return Number(v) || 0;
@@ -1106,7 +1129,7 @@ async function handle(req, res) {
         res.end(buf);
         return;
       }
-      const headers = ['平台', '作者', '联系方式', '需求内容', '行业', '命中关键词', '意向分', '关键词分', '需求分', '时效分', '联系方式分', '置信度', '触达通道', '状态', '话术', '来源链接', '采集时间', '发布时间', '首次触达时间'];
+      const headers = ['平台', '作者', '联系方式', '需求内容', '行业', '地区', '命中关键词', '意向分', '关键词分', '需求分', '时效分', '联系方式分', '置信度', '触达通道', '状态', '话术', '来源链接', '采集时间', '发布时间', '首次触达时间'];
       const csv = '\uFEFF' + headers.join(',') + '\r\n' + rows.map(row => cols.map(c => csvCell(row[c])).join(',')).join('\r\n');
       res.writeHead(200, Object.assign({
         'Content-Type': 'text/csv; charset=utf-8',
