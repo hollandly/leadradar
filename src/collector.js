@@ -39,14 +39,60 @@ function runCli(args, timeout = 120000) {
 }
 
 // 登录态目录：~/.catbus/auth/<平台代码>/web/<账号>.json（guest.json 是游客凭证，不算登录）
+function authHome() { return process.env.CATBUS_HOME || path.join(os.homedir(), '.catbus'); }
+function authWebDir(code) { return path.join(authHome(), 'auth', code, 'web'); }
 function isLoggedIn(platform) {
   const code = PLATFORM_CODE[platform];
   if (!code) return false;
-  const home = process.env.CATBUS_HOME || path.join(os.homedir(), '.catbus');
-  const dir = path.join(home, 'auth', code, 'web');
   try {
-    return fs.readdirSync(dir).some(f => f.endsWith('.json') && f !== 'guest.json');
+    return fs.readdirSync(authWebDir(code)).some(f => f.endsWith('.json') && f !== 'guest.json');
   } catch { return false; }
+}
+
+// ---------- 凭证安全：权限收紧 / 状态 / 一键清除 ----------
+// 凭证是账号登录态，只应当前用户可读写：目录 700、文件 600（Windows 忽略）
+function chmodQuiet(p, mode) { try { fs.chmodSync(p, mode); return true; } catch { return false; } }
+function lockAuth() {
+  const home = authHome();
+  const dirs = [home, path.join(home, 'auth')];
+  for (const code of Object.values(PLATFORM_CODE)) dirs.push(path.join(home, 'auth', code), authWebDir(code));
+  let dirsDone = 0, filesDone = 0;
+  for (const d of dirs) {
+    if (!fs.existsSync(d)) continue;
+    if (chmodQuiet(d, 0o700)) dirsDone++;
+    try {
+      for (const f of fs.readdirSync(d)) {
+        if (!f.endsWith('.json')) continue;
+        if (chmodQuiet(path.join(d, f), 0o600)) filesDone++;
+      }
+    } catch { /* 目录不可读则跳过 */ }
+  }
+  return { dirs: dirsDone, files: filesDone };
+}
+function authStatus() {
+  const out = [];
+  for (const [platform, code] of Object.entries(PLATFORM_CODE)) {
+    const dir = authWebDir(code);
+    let files = [];
+    try { files = fs.readdirSync(dir).filter(f => f.endsWith('.json') && f !== 'guest.json'); } catch { /* 无目录 */ }
+    out.push({ platform, code, count: files.length, logged: files.length > 0 });
+  }
+  return { home: authHome(), platforms: out };
+}
+// 清除登录态（保留 guest.json 游客凭证），返回删除文件数；platform 为空则清全部
+function clearAuth(platform) {
+  const codes = platform ? [PLATFORM_CODE[platform]].filter(Boolean) : Object.values(PLATFORM_CODE);
+  let removed = 0;
+  for (const code of codes) {
+    const dir = authWebDir(code);
+    try {
+      for (const f of fs.readdirSync(dir)) {
+        if (!f.endsWith('.json') || f === 'guest.json') continue;
+        try { fs.unlinkSync(path.join(dir, f)); removed++; } catch { /* 忽略单个失败 */ }
+      }
+    } catch { /* 无目录 */ }
+  }
+  return removed;
 }
 
 // 真实采集：调用 OpenMediaCrawl 的 crawl --type search，读取 jsonl 归一化结果
@@ -92,4 +138,4 @@ async function collectReal(platform, keyword, maxItems) {
 
 function collectDemo() { return DEMO; }
 
-module.exports = { collectReal, collectDemo, cliReady, isLoggedIn, runCli, DEMO, CLI, VENDOR, PLATFORM_CODE, SEARCH_OK };
+module.exports = { collectReal, collectDemo, cliReady, isLoggedIn, runCli, lockAuth, authStatus, clearAuth, DEMO, CLI, VENDOR, PLATFORM_CODE, SEARCH_OK };

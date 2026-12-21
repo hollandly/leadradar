@@ -7,7 +7,7 @@
 <meta name="format-detection" content="telephone=no">
 <meta name="lr-api" content="">
 <title>线索雷达 LeadRadar</title>
-<link rel="stylesheet" href="./static/app.css?v=20261221d">
+<link rel="stylesheet" href="./static/app.css?v=20261221e">
 </head>
 <body>
 
@@ -175,8 +175,18 @@
 
    <!-- ============ 平台接入 ============ -->
    <section class="view" id="v-plat">
-    <div class="ph"><div><h2>平台接入</h2><p>采集能力因平台公开接口而异，只采公开可见内容</p></div><div class="pa"><button class="btn" data-act="reloadPlat" type="button">↻ 检查连通性</button></div></div>
+    <div class="ph"><div><h2>平台接入</h2><p>采集能力因平台公开接口而异，只采公开可见内容</p></div><div class="pa"><button class="btn" data-act="reloadPlat" type="button">↻ 检查连通性</button><button class="btn" data-act="authLock" type="button">🔒 收紧凭证权限</button><button class="btn dg" data-act="clearAuth" type="button">退出平台登录</button></div></div>
     <div class="note" id="platNote">检测中…</div>
+    <div class="card pad" style="margin-bottom:15px">
+      <div class="ct">凭证安全说明 <span class="sb">建议先看再扫码</span></div>
+      <div class="seclist">
+        <div class="secitem"><span class="seci">1</span><div><b>只用专用小号扫码</b><span>不要用日常主账号，避免平台风控影响真实社交关系与支付。</span></div></div>
+        <div class="secitem"><span class="seci">2</span><div><b>凭证只存本机，不上传</b><span>登录态保存在你 Mac 的 <code>~/.catbus</code>，不进 Git、不同步云盘，权限已收紧为仅本人可读写。</span></div></div>
+        <div class="secitem"><span class="seci">3</span><div><b>只读搜索，绝不自动发私信</b><span>系统只采集公开内容并生成话术，发送始终由你人工确认。</span></div></div>
+        <div class="secitem"><span class="seci">4</span><div><b>随时可一键退出</b><span>点右上角「退出平台登录」或运行 <code>./logout-accounts.sh</code> 即可清除全部凭证。</span></div></div>
+      </div>
+      <div class="hint" id="authState">凭证状态：检测中…</div>
+    </div>
     <div class="plgrid" id="plGrid"></div>
     <div class="note w" style="margin-top:15px"><b>能力边界：</b>真正支持关键词搜索的是抖音、小红书、快手、B站、TikTok、X（需先在本机终端 <code>./login.sh 平台代码</code> 扫码登录）。知乎、微博等暂未开放搜索，使用演示数据跑通流程；所有平台均不抓取登录态私有数据。</div>
    </section>
@@ -326,8 +336,8 @@
 </div></div>
 <div class="toast" id="toast"></div>
 
-<script src="./static/snapshot.js?v=20261221d"></script>
-<script src="./static/offline.js?v=20261221d"></script>
-<script src="./static/app.js?v=20261221d"></script>
+<script src="./static/snapshot.js?v=20261221e"></script>
+<script src="./static/offline.js?v=20261221e"></script>
+<script src="./static/app.js?v=20261221e"></script>
 </body>
 </html>

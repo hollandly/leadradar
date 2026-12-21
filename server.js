@@ -811,6 +811,27 @@ async function handle(req, res) {
       return;
     }
 
+    // ---------- 凭证安全：状态 / 一键清除 / 收紧权限 ----------
+    if (p === '/api/platforms/auth' && req.method === 'GET') {
+      json(res, 200, { ok: true, local: true, ...collector.authStatus() });
+      return;
+    }
+    if (p === '/api/platforms/auth/clear' && req.method === 'POST') {
+      const rl = rateLimit('authclear:' + ip, 6, 10 * 60 * 1000);
+      if (!rl.ok) { json(res, 429, { ok: false, error: '操作过于频繁，请稍后再试' }, { 'Retry-After': String(rl.retryAfter) }); return; }
+      let b;
+      try { b = await body(req, 4 * 1024); } catch (e) { json(res, e.status || 400, { ok: false, error: e.message }); return; }
+      const platform = b && b.platform ? String(b.platform) : '';
+      const removed = collector.clearAuth(platform);
+      json(res, 200, { ok: true, removed, status: collector.authStatus() });
+      return;
+    }
+    if (p === '/api/platforms/auth/lock' && req.method === 'POST') {
+      const r = collector.lockAuth();
+      json(res, 200, { ok: true, ...r });
+      return;
+    }
+
     // ---------- 平台接入 ----------
     if (p === '/api/platforms' && req.method === 'GET') {
       json(res, 200, {
@@ -1142,5 +1163,8 @@ server.listen(PORT, HOST, () => {
   console.log(`线索雷达 LeadRadar v${VERSION} 已启动：http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
   console.log(`数据文件：${DB_PATH}`);
   console.log(`访问密钥：${ACCESS_KEY}（文件：${KEY_FILE}）`);
+  // 安全加固：启动时自动收紧已有凭证文件权限（目录 700 / 文件 600）
+  const locked = collector.lockAuth();
+  if (locked.files) console.log(`凭证安全：已收紧 ${locked.files} 个登录态文件权限`);
   checkAutoScan();
 });

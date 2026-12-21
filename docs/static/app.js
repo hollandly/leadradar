@@ -642,8 +642,36 @@ async function delKw(id) {
 }
 
 /* ===== 平台接入 ===== */
+async function loadAuthState() {
+  const el = $('authState');
+  if (!el) return;
+  try {
+    const s = await api('/api/platforms/auth');
+    const logged = (s.platforms || []).filter(x => x.logged).map(x => x.platform);
+    el.textContent = s.local === false
+      ? '当前为 GitHub 静态版：本机凭证不受影响，请在本机终端运行 ./logout-accounts.sh 管理。'
+      : (logged.length ? '凭证状态：本机已登录 ' + logged.join('、') + ' · 目录 ' + s.home + '（仅本人可读写）' : '凭证状态：本机暂无平台登录态（未扫码）');
+  } catch { el.textContent = '凭证状态：无法读取（本机后端未在线时属正常）'; }
+}
+async function clearAuth() {
+  if (!window.confirm('确定清除本机所有平台登录态？清除后需重新扫码才能真实采集，此操作不可恢复。')) return;
+  try {
+    const d = await api('/api/platforms/auth/clear', { method: 'POST', body: '{}' });
+    toast('已清除 ' + num(d.removed) + ' 个登录态文件');
+    loadAuthState();
+    loadPlat();
+  } catch (e) { toast(e.message); }
+}
+async function authLock() {
+  try {
+    const d = await api('/api/platforms/auth/lock', { method: 'POST', body: '{}' });
+    toast('已收紧 ' + num(d.files) + ' 个凭证文件权限（仅本人可读写）');
+    loadAuthState();
+  } catch (e) { toast(e.message); }
+}
 async function loadPlat() {
   const d = await api('/api/platforms');
+  loadAuthState().catch(() => {});
   const list = d.platforms || [];
   const real = list.filter(x => x.state === 'real').length;
   $('platNote').innerHTML = '采集引擎：<b>' + (d.cliReady ? '已就绪' : '未构建') + '</b> · 共接入 <b>' + list.length + '</b> 个平台 · 当前可真实采集 <b>' + real + '</b> 个（已扫码登录）· 其余使用演示数据';
@@ -911,6 +939,8 @@ document.addEventListener('click', ev => {
   else if (act === 'goLeads') go('leads');
   else if (act === 'reloadPipe') run(loadPipe());
   else if (act === 'reloadPlat') run(loadPlat());
+  else if (act === 'clearAuth') run(clearAuth());
+  else if (act === 'authLock') run(authLock());
   else if (act === 'reloadRuns') run(loadRuns());
   else if (act === 'newKw') editKw(null);
   else if (act === 'closeModal') closeModal();

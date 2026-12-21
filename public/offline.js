@@ -307,6 +307,15 @@
       return { ok: true };
     }
 
+    if (p === '/api/platforms/auth' && method === 'GET') {
+      return { ok: true, local: false, home: '（GitHub 静态版无本机凭证）', platforms: [] };
+    }
+    if (p === '/api/platforms/auth/clear' && method === 'POST') {
+      return { ok: true, removed: 0, local: false, note: '静态版不涉及本机凭证，请在 Mac 终端运行 ./logout-accounts.sh' };
+    }
+    if (p === '/api/platforms/auth/lock' && method === 'POST') {
+      return { ok: true, files: 0, local: false, note: '静态版不涉及本机凭证' };
+    }
     if (p === '/api/platforms' && method === 'GET') {
       var plats = ((SNAP.platforms && SNAP.platforms.platforms) || []).map(function (x) {
         return Object.assign({}, x, { logged: false, state: 'demo', cliReady: false });
