@@ -16,6 +16,7 @@ cp public/app.js docs/static/app.js
 cp public/offline.js docs/static/offline.js
 cp public/form.js docs/static/form.js
 cp public/form.css docs/static/form.css
+cp public/logo.png public/apple-touch-icon.png public/favicon.ico public/favicon-32.png public/favicon-16.png docs/static/
 : > docs/.nojekyll
 # 快照：优先从本机后端重新生成；后端未启动时沿用已有的 public/snapshot.js
 if node build-snapshot.js >/dev/null 2>&1; then

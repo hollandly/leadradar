@@ -12,7 +12,8 @@ body::before,body::after{content:"";position:fixed;border-radius:50%;filter:blur
 body::before{width:420px;height:420px;top:-160px;left:-120px;background:radial-gradient(circle,rgba(99,102,241,.2),transparent 70%)}
 body::after{width:380px;height:380px;bottom:-150px;right:-100px;background:radial-gradient(circle,rgba(14,165,183,.18),transparent 70%)}
 .fh{max-width:520px;margin:0 auto;padding:32px 16px 44px;padding-bottom:calc(44px + env(safe-area-inset-bottom));position:relative;z-index:1}
-.fbrand{color:#5b5bd6;font-size:11px;letter-spacing:2px;font-weight:750;text-align:center;margin-bottom:16px;text-transform:uppercase}
+.fbrand{color:#5b5bd6;font-size:11px;letter-spacing:2px;font-weight:750;text-align:center;margin-bottom:16px;text-transform:uppercase;display:flex;align-items:center;justify-content:center;gap:8px}
+.fbrandimg{width:26px;height:26px;border-radius:8px;box-shadow:0 4px 12px rgba(99,102,241,.3);flex:0 0 26px}
 .fcard{background:#fff;border:1px solid rgba(226,232,240,.9);border-radius:20px;overflow:hidden;box-shadow:0 2px 6px rgba(15,23,42,.03),0 24px 60px rgba(15,23,42,.1)}
 .fhead{padding:28px 24px 24px;color:#fff;background:linear-gradient(135deg,#5b5bd6 0%,#7c3aed 55%,#0ea5b7 140%);position:relative;overflow:hidden}
 .fhead::after{content:"";position:absolute;width:160px;height:160px;border-radius:50%;right:-50px;top:-70px;background:rgba(255,255,255,.1)}

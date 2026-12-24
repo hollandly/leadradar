@@ -501,7 +501,7 @@ async function handle(req, res) {
   if (req.method === 'GET' || req.method === 'HEAD') {
     if (p === '/' || p === '/index.html') { staticFile(res, path.join(PUBLIC, 'index.html')); return; }
     if (p === '/f' || p === '/f/') { staticFile(res, path.join(PUBLIC, 'form.html')); return; }
-    if (p === '/favicon.ico') { res.writeHead(204, SEC_HEADERS); res.end(); return; }
+    if (p === '/favicon.ico') { staticFile(res, path.join(PUBLIC, 'favicon.ico')); return; }
     if (p.startsWith('/static/')) {
       const name = p.slice(8);
       if (!/^[A-Za-z0-9._-]+$/.test(name) || name.includes('..')) { json(res, 400, { ok: false, error: '无效路径' }); return; }
